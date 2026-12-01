@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {api} from '../api.mjs';
+
+test('two guests share room messages while other rooms stay separate',async()=>{
+  const sqlite=new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(new URL('../drizzle/0000_chat.sql',import.meta.url),'utf8'));
+  const db={prepare(sql){return {bind(...args){const q=sqlite.prepare(sql);return {all:()=>({results:q.all(...args)}),run:()=>q.run(...args)}}}}};
+  const lobby=()=>api(new Request('http://localhost/api/rooms'),db);
+  const cookie=async()=>(await lobby()).headers.get('Set-Cookie').split(';')[0];
+  const a=await cookie(),b=await cookie();
+  const post=(room,session,data)=>api(new Request('http://localhost/api/rooms/'+room,{method:'POST',headers:{Cookie:session,'Content-Type':'application/json'},body:JSON.stringify(data)}),db);
+  const payload={action:'send',nickname:'Lia',body:'Alguém por aqui?',nonce:crypto.randomUUID()};
+  const sent=await (await post('livre',a,payload)).json();
+  assert.equal(sent.messages[0].mine,1);
+  await post('livre',a,payload);
+  const received=await (await post('livre',b,{action:'poll',nickname:'Rui'})).json();
+  assert.equal(received.messages.length,1);
+  assert.equal(received.messages[0].body,payload.body);
+  assert.equal(received.messages[0].mine,0);
+  assert.deepEqual(received.people,['Lia','Rui']);
+  assert.equal((await (await lobby()).json()).livre,2);
+  const other=await (await post('games',b,{action:'poll',nickname:'Rui'})).json();
+  assert.deepEqual(other.messages,[]);
+  await post('livre',a,{action:'leave'});
+  assert.deepEqual(await (await lobby()).json(),{games:1});
+  assert.equal((await post('games',b,{...payload,body:' '})).status,400);
+  sqlite.close();
+});
