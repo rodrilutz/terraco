@@ -1,13 +1,69 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#faf9f7"><title>Terraço · Salas de bate-papo</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="theme-color" content="#faf9f7"><title>Terraço · Salas de bate-papo</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
 <body><a class="skip" href="#main">Pular para o conteúdo</a>
 <header><div class="wrap top"><a class="brand" href="#salas" aria-label="Terraço, início"><span class="brand-icon" aria-hidden="true"></span>terraço<span class="brand-period">.</span></a>
-<nav aria-label="Navegação principal"><a href="#salas" id="navRooms"><i data-icon="grid"></i>Salas</a><a href="#favoritas" id="navFav"><i data-icon="star"></i>Favoritas</a></nav>
 <button id="profile" class="profile"><i data-icon="user"></i><span>Meu apelido</span></button></div></header>
 <main id="main" class="wrap" tabindex="-1">
 <section id="lobby"><div class="hero"><div class="hero-copy"><h1>Tem conversa<br><em>no ar.</em></h1><p>Escolha uma sala, invente um apelido<br class="desk"> e entre no papo.</p></div><canvas id="heroArt" width="300" height="144" aria-hidden="true"></canvas></div>
+<section id="createBar" class="create-bar" aria-labelledby="createHint">
+  <div class="owned-group"><h2 id="createHint">Crie uma sala com o nome que quiser.</h2>
+    <ul id="ownedRooms" hidden></ul>
+    <p id="quotaNotice" hidden>Esta conexão já tem cinco rodas abertas. Você poderá criar outra quando uma delas expirar.</p></div>
+  <button type="button" class="room-cta" id="newRoda" aria-haspopup="dialog"><i data-icon="plus"></i>Criar sala</button>
+</section>
+<p id="routeNotice" role="status" hidden></p>
 <section class="directory"><div class="section-top"><h2 id="listTitle">Explore as salas</h2><label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="Buscar sala" aria-label="Buscar sala"></label></div>
-<div class="filters" aria-label="Filtrar por categoria"></div><div id="cards" class="cards"></div><p id="empty" class="empty" hidden></p></section></section>
-<section id="roomView" hidden><a href="#salas" class="back">‹ Voltar às salas</a><div class="chat-shell"><div class="chat-head"><div id="chatArt"></div><div><h1 id="chatTitle"></h1><p id="chatDesc"></p></div><button id="peopleBtn" aria-expanded="false"><i data-icon="users"></i><span>Na sala</span></button></div><div id="people" hidden></div><div id="messages" role="log" aria-label="Mensagens da sala" aria-live="polite"></div><p id="status" role="status"></p><form id="composer"><label class="sr" for="draft">Sua mensagem</label><input id="draft" maxlength="600" placeholder="Escreva uma mensagem…" required autocomplete="off"><button>Enviar</button></form></div></section></main>
+<div class="filters" aria-label="Filtrar por categoria"></div>
+<section id="waiting" hidden><h3>Esperando companhia</h3><div id="waitingCards" class="cards"></div></section>
+<div id="cards" class="cards"></div><p id="empty" class="empty" hidden></p>
+<button type="button" id="allRooms" hidden>Ver todas as salas</button>
+<a id="directoryLink" href="#favoritas">Ver salas favoritas</a></section></section>
+<section id="roomView" hidden><a href="#salas" class="back">‹ Voltar às salas</a><div class="chat-shell"><div class="chat-head"><div id="chatArt"></div><div><h1 id="chatTitle"></h1><p id="chatDesc"></p></div><button id="peopleBtn" aria-expanded="false" aria-controls="people"><i data-icon="users"></i><span>Na sala</span></button></div><div class="room-layout"><div class="conversation"><div class="room-actions"><button type="button" id="invite">Chamar pra roda</button><button type="button" id="mutedPeople" hidden>Silenciados</button><button type="button" id="report" hidden>Denunciar convite</button><span id="reportStatus" role="status"></span></div><p id="arrival" role="status"></p><div id="messages" role="log" aria-label="Mensagens da sala" aria-live="polite"></div><p id="status" role="status"></p><p id="moderationStatus" role="status"></p>
+<div id="emojiChoices" role="group" aria-label="Adicionar emoji à mensagem"></div>
+<div id="recipientBar" hidden><span id="recipientLabel"></span><button id="clearRecipient" type="button" aria-label="Remover destinatário">×</button></div>
+<p id="sendStatus" role="status" aria-atomic="true"></p>
+<form id="composer">
+  <label class="sr" for="draft">Sua mensagem</label>
+  <div class="draft-wrap"><input id="draft" maxlength="600" placeholder="Mensagem ou @ para mencionar" required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mentions">
+  <div class="mention-popup" id="mentionPopup" hidden><div id="mentions" role="listbox" aria-label="Mencionar participante"></div><p id="mentionEmpty" role="status" hidden>Ninguém encontrado.</p></div></div>
+  <button type="submit">Enviar</button>
+</form></div>
+<aside id="people" aria-labelledby="peopleTitle"><h2 id="peopleTitle">Participantes <span id="peopleCount"></span></h2><ul id="peopleList"></ul></aside>
+</div></div></section></main>
+<dialog id="messageOptions" aria-labelledby="messageOptionsTitle">
+  <button type="button" class="close" data-close aria-label="Fechar">×</button>
+  <h2 id="messageOptionsTitle">Opções da mensagem</h2>
+  <div id="messageChoices">
+    <button type="button" id="muteAuthor">Silenciar participante nesta sala</button>
+    <button type="button" id="startReport">Denunciar mensagem</button>
+  </div>
+  <form id="messageReport" hidden>
+    <label for="reportReason">Motivo da denúncia</label>
+    <select id="reportReason" required>
+      <option value="">Escolha um motivo</option>
+      <option value="assédio ou ofensa">Assédio ou ofensa</option>
+      <option value="spam">Spam</option>
+      <option value="outro">Outro</option>
+    </select>
+    <p id="reportError" role="status"></p>
+    <button class="primary" type="submit">Enviar denúncia</button>
+  </form>
+</dialog>
+<dialog id="mutedDialog" aria-labelledby="mutedTitle">
+  <button type="button" class="close" data-close aria-label="Fechar">×</button>
+  <h2 id="mutedTitle">Silenciados nesta sala</h2>
+  <div id="mutedList"></div>
+</dialog>
 <footer class="wrap"><span class="footer-logo">terraço.</span><span>Salas de bate-papo</span></footer>
-<dialog id="nickname"><form id="nickForm"><button type="button" id="cancel" class="close" aria-label="Fechar">×</button><h2>Como quer aparecer?</h2><p>Esse apelido acompanha suas mensagens nas salas.</p><label for="alias">Seu apelido</label><input autofocus required minlength="2" maxlength="24" id="alias" autocomplete="nickname"><button class="primary" id="confirm">Salvar apelido</button></form></dialog><div class="sr" role="status" id="announcement"></div></body></html>
+<dialog id="createDialog" aria-labelledby="createTitle"><form id="createForm">
+<button type="button" data-close class="close" aria-label="Fechar">×</button>
+<h2 id="createTitle">Criar sala</h2>
+<p>A roda aparece no saguão e se encerra após 30 minutos vazia.</p>
+<label for="topic">Que papo você quer começar?</label><input id="topic" maxlength="60" required autofocus>
+<label for="hostName">Seu apelido</label><input id="hostName" minlength="2" maxlength="24" required autocomplete="nickname">
+<p id="createStatus" role="status"></p>
+<button class="primary" id="createSubmit">Criar e entrar</button></form></dialog>
+<dialog id="shareDialog" aria-labelledby="shareTitle"><button type="button" data-close class="close" aria-label="Fechar">×</button>
+<h2 id="shareTitle">Chamar pra roda</h2><label for="inviteText">Convite para seus amigos</label><textarea id="inviteText" rows="4" readonly></textarea>
+<button type="button" id="copyInvite" class="primary">Copiar convite</button><p id="copyStatus" role="status"></p></dialog>
+<dialog id="nickname" aria-labelledby="nickTitle" aria-describedby="nickHelp"><form id="nickForm"><button type="button" id="cancel" class="close" aria-label="Fechar">×</button><h2 id="nickTitle">Como quer aparecer?</h2><p id="nickHelp">Esse apelido acompanha suas mensagens nas salas.</p><label for="alias">Seu apelido</label><input autofocus required minlength="2" maxlength="24" id="alias" autocomplete="nickname"><button class="primary" id="confirm">Salvar apelido</button></form></dialog><div class="sr" role="status" id="announcement"></div></body></html>

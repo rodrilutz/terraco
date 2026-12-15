@@ -35,6 +35,18 @@ export function hero(canvas) {
   rect(182,111,12,2,ink);rect(193,106,2,6,ink);rect(195,105,13,2,ink);rect(207,106,2,6,ink);
   shape(ink,[[179,112],[187,112],[193,117],[193,123],[187,126],[175,126],[172,122],[172,118]]);
   rect(176,117,13,5,'#dfbea8');rect(180,114,7,4,'#f8dec5');rect(182,114,2,4,'#847984');
+  // Capivara sentada ao lado do monitor, com as patas apoiadas na cadeira.
+  c.save();
+  c.translate(217,85);
+  c.scale(2,2);
+  rect(15,7,3,16,ink);rect(16,8,1,12,'#e29a76');
+  rect(2,21,16,3,ink);rect(3,21,14,1,'#ffcc94');
+  rect(3,24,2,4,ink);rect(15,24,2,4,ink);
+  shape(ink,[[1,6],[4,5],[6,2],[9,2],[9,0],[12,0],[13,4],[15,6],[15,11],[17,14],[17,20],[15,21],[4,21],[4,18],[6,17],[6,13],[1,13],[0,11],[0,7]]);
+  shape('#bf8053',[[1,7],[5,6],[7,3],[10,3],[10,1],[12,1],[12,5],[14,7],[14,12],[16,15],[16,19],[6,19],[7,16],[7,12],[2,12]]);
+  rect(1,7,5,4,'#edbb85');rect(0,7,2,2,ink);rect(6,6,2,1,ink);
+  rect(9,12,4,2,'#f7ba88');rect(7,14,4,1,ink);rect(4,19,5,2,ink);rect(12,19,3,2,ink);
+  c.restore();
   // Detached chat balloons and glints.
   function balloon(x,y,w,color,shadow){
     rect(x+3,y+3,w,18,ink);rect(x+6,y,w-6,23,ink);rect(x+9,y+20,5,8,ink);
@@ -47,6 +59,8 @@ export function hero(canvas) {
   [[29,91],[224,31],[59,44],[207,52],[74,84]].forEach(([x,y])=>rect(x,y,2,2,'#b9b9ec'));
 }
 const sprites = {
+ heart:['  ####  ####  ',' #bbbb##aaaa# ','#bbccbaaaaaaa#','#bbcbbbaaaaaa#','#bbbbbaaaaaaa#',' #bbbbaaaaaa# ','  #bbaaaaaa#  ','   #baaaaa#   ','    #aaaa#    ','     #aa#     ','      ##      '],
+ pin:['     ####     ','   ##bbbb##   ','  #bbbaaaaa#  ','  #bba##aaa#  ','  #ba#cc#aa#  ','  #baa##aaa#  ','   #baaaaa#   ','    #aaaa#    ','     #aa#     ','      ##      '],
  bubble:['    ########    ','  ##aaaaaaaa##  ',' #aabbbbbbbbaa# ',' #abbbbbbbbbba# ',' #abb#bb#bb#ba# ',' #abb#bb#bb#ba# ',' #abbbbbbbbbba# ','  #abbbbbbbba#  ','   ##aaa#####   ','    #aa#        ','    ###         '],
  tape:[' ############## ','#aaaaaaaaaaaaaa#','#abbbbbbbbbbbba#','#ab##cccccc##ba#','#ab##cccccc##ba#','#abbbbbbbbbbbba#','#aaaaaaaaaaaaaa#','#aaa########aaa#','#aa#cccccccc#aa#',' ############## '],
  pad:['   ####  ####   ','  #aaaa##aaaa#  ',' #abbbbbbbbbba# ',' #bb#bbbbbbbccb#','#bb###bbbbcbbcba#','#bbb#bbbbbbbbba#','#abbbb####bbbba#','#aabb#    #bbaa#',' ####      #### '],
@@ -54,7 +68,7 @@ const sprites = {
  coffee:['    #   #       ','     #   #      ','    #   #       ','  ###########   ','  #bbbbbbbbb### ','  #baaaaaaba#bb#','  #baaaaaaba#bb#','  #baaaaaaba### ','   #baaaaba#    ','    #######     ',' #############  '],
  disk:[' ############   ','#aabbbbbbbbba#  ','#aabbb###bbbaa# ','#aabbb###bbbaa# ','#aabbbbbbbbbaa# ','#aaaaaaaaaaaaa# ','#aa#########aa# ','#a#ccccccccc#a# ','#a#cbbbbbbbc#a# ','#a#ccccccccc#a# ',' #############  ']
 };
-const palettes={bubble:['#6fb887','#a6e3aa','#fff'],tape:['#db6687','#ffe1c1','#947198'],pad:['#9181bc','#c3b3ee','#ed8a79'],movie:['#547798','#b8dcdf','#f7c77c'],coffee:['#f1b486','#fff1cf','#cea288'],disk:['#cda758','#f4deb1','#fdf2db']};
+const palettes={heart:['#cf5679','#ef849a','#ffe0df'],pin:['#4c7795','#9ccbd8','#fff6da'],bubble:['#6fb887','#a6e3aa','#fff'],tape:['#db6687','#ffe1c1','#947198'],pad:['#9181bc','#c3b3ee','#ed8a79'],movie:['#547798','#b8dcdf','#f7c77c'],coffee:['#f1b486','#fff1cf','#cea288'],disk:['#cda758','#f4deb1','#fdf2db']};
 export function tile(room) {
   const box=document.createElement('div'); box.className='tile '+room.color;
   const canvas=document.createElement('canvas');canvas.width=22;canvas.height=22;canvas.setAttribute('aria-hidden','true');box.append(canvas);

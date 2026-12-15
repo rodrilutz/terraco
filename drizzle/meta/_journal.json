@@ -8,6 +8,62 @@
       "when": 1796083200000,
       "tag": "0000_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796256000000,
+      "tag": "0001_rodas",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796601600000,
+      "tag": "0002_room_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796688000000,
+      "tag": "0003_message_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796774400000,
+      "tag": "0004_room_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796860800000,
+      "tag": "0005_message_recipient",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797120000000,
+      "tag": "0006_roda_name_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797206400000,
+      "tag": "0007_multiple_rodas",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797292800000,
+      "tag": "0008_creation_network",
+      "breakpoints": true
     }
   ]
 }
