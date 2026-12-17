@@ -15,7 +15,7 @@ function offlineDraft(draft){
 
 function failedDraft(attempt,previousNonce,error){
   // Only explicit application rejections tell us the server refused this attempt.
-  if([400,403,404,409,410,422].includes(error.status)){
+  if([400,403,404,409,410,413,422,429].includes(error.status)){
     const prefix=previousNonce?'Reenvio recusado. O primeiro envio continua sem confirmação. ':'Mensagem não enviada. ';
     return {...attempt,nonce:previousNonce,sendError:prefix+error.message};
   }

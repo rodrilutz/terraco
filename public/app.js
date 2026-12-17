@@ -6,6 +6,8 @@ import {initParticipants} from './participants.js';
 import {tile,hero} from './art.js';
 const $=id=>document.getElementById(id);
 const paths={
+  arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  back:'<path d="M20 12H5m6-6-6 6 6 6"/>',
   chat:'<path d="M4 4h16v12H9l-5 4z"/><path d="M8 9h8"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   star:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>',
@@ -75,7 +77,11 @@ function renderCards(){
     : catalog.filter(r=>(!favPage()||favorites.has(r.id))&&(group==='Todas'||group===r.group)&&norm(r.name+' '+r.description+' '+r.group).includes(query));
   if(preview && !featured)filtered=availablePreview(filtered);
   $('lobby').classList.toggle('featured',preview);
-  $('listTitle').textContent=favPage()?'Salas favoritas':featured?(recurring?'Salas em alta':'Com gente agora'):'Explore as salas';
+  let title='Explore as salas';
+  if(favPage()) title='Salas favoritas';
+  else if(featured) title=recurring?'Salas em alta':'Com gente agora';
+  else if(browseAll && !query && group==='Todas') title='Todas as salas';
+  setText($('listTitle'),title);
   $('allRooms').hidden=!preview || !catalog.length;
   document.querySelector('.filters').hidden=preview || loading;
   const waiting=[], cards=[];
@@ -103,10 +109,9 @@ function renderCards(){
     (target || $('query')).focus({preventScroll:true});
   }
   updateCounts();
-  $('empty').hidden=!loading && !!filtered.length;
+  $('empty').hidden=!loading && (filtered.length>0 || (!favPage() && counts===null));
   let emptyMessage='Nenhuma sala encontrada. Tente outra busca ou categoria.';
   if(loading)emptyMessage='Carregando salas…';
-  else if(!favPage() && counts===null)emptyMessage='Não foi possível consultar as vagas. Tentando novamente…';
   else if(!favPage() && !catalog.length)emptyMessage='Todas as salas estão cheias. Quando surgir uma vaga, a sala aparecerá aqui.';
   else if(favPage() && !favorites.size)emptyMessage='Marque a estrela de uma sala para encontrá-la aqui.';
   $('empty').textContent=emptyMessage;
@@ -126,6 +131,7 @@ function updateCounts(){
 }
 let ownershipVersion=0, ownerRoomLimit=5, networkAtLimit=false;
 let refreshing=false, directoryKey='';
+let lastDirectoryUpdate=null;
 function renderOwnedRooms(){
   const owned=rodas.filter(room=>room.mine);
   const list=$('ownedRooms');
@@ -156,6 +162,9 @@ async function refreshCounts(){
   try{
     const directory=await requestJson('/api/rooms?directory=1');
     if(version!==ownershipVersion)return;
+    if(!directory?.counts || !Array.isArray(directory.rodas) || !(directory.capacity>0)){
+      throw new Error('Diretório de salas indisponível');
+    }
     counts=directory.counts;
     roomCapacity=directory.capacity;
     recentCounts=directory.recent || {};
@@ -173,7 +182,23 @@ async function refreshCounts(){
       renderCards();
     }else updateCounts();
     renderOwnedRooms();
-  }catch{counts=null;directoryReady=true;featuredIds=[];directoryKey='';renderCards()}finally{refreshing=false}
+    lastDirectoryUpdate=new Date();
+    $('directoryStatus').hidden=true;
+  }catch{
+    if(version!==ownershipVersion)return;
+    const status=$('directoryStatus');
+    const time=lastDirectoryUpdate?.toLocaleTimeString('pt-BR');
+    setText(status,time
+      ? 'Não foi possível atualizar o saguão. As salas e as vagas exibidas são das '+time+'. Tentando novamente…'
+      : 'Não foi possível carregar as salas. Tentando novamente…');
+    status.hidden=false;
+    if(!directoryReady){
+      directoryReady=true;
+      renderCards();
+    }
+  }finally{
+    refreshing=false;
+  }
 }
 for(const label of ['Todas','Rodas',...new Set(rooms.map(r=>r.group))]){
   const b=elem('button',label);b.setAttribute('aria-pressed',label===group);
@@ -184,7 +209,7 @@ $('query').oninput=renderCards;
 $('allRooms').onclick=()=>{
   browseAll=true;
   renderCards();
-  $('query').focus();
+  $('listTitle').focus();
 };
 document.querySelector('.skip').onclick=event=>{
   event.preventDefault();
@@ -339,7 +364,7 @@ function updateComposer(){
   const recipient=roomDrafts[active.id]?.recipient;
   $('recipientBar').hidden=!recipient;
   if(recipient){
-    setText($('recipientLabel'),'Para @'+recipient.nickname+' · Visível para a sala');
+    setText($('recipientLabel'),'Para @'+(recipient.label || recipient.nickname)+' · Visível para a sala');
   }
   draftField.setAttribute('aria-describedby',recipient?'recipientLabel sendStatus':'sendStatus');
   $('clearRecipient').disabled=busy;
@@ -414,6 +439,7 @@ function showRoomNotice(message){
 }
 async function route(createdRoom=null){
   const version=++routeVersion;
+  const previousDirectory=directoryPage;
   const roomId=location.hash.startsWith('#sala/')?location.hash.slice(6):null;
   if(active){
     if(active.id===roomId)return;
@@ -442,9 +468,10 @@ async function route(createdRoom=null){
   let room=createdRoom?.id===roomId?createdRoom:rooms.find(candidate=>candidate.id===roomId);
   if($('nickname').open){pending=null;$('nickname').close()}
   $('lobby').hidden=false;$('roomView').hidden=true;
-  $('directoryLink').href=favPage()?'#salas':'#favoritas';
-  setText($('directoryLink'),favPage()?'Voltar às salas':'Ver salas favoritas');
-  $('listTitle').textContent=favPage()?'Salas favoritas':'Explore as salas';document.querySelector('.hero').hidden=favPage();
+  const directoryLink=$('directoryLink');
+  directoryLink.href=favPage()?'#salas':'#favoritas';
+  directoryLink.replaceChildren(icon(favPage()?'back':'star'),favPage()?'Saguão':'Favoritas');
+  document.querySelector('.hero').hidden=favPage();
   document.querySelector('.directory').style.paddingTop=favPage()?'32px':'';
   document.title=favPage()?'Salas favoritas · Terraço':'Terraço · Salas de bate-papo';
   for(const button of document.querySelector('.filters').children)button.setAttribute('aria-pressed',button.textContent===group);
@@ -468,7 +495,7 @@ async function route(createdRoom=null){
       const origin=[...document.querySelectorAll('.card-link')].find(link=>link.hash==='#sala/'+returnRoom);
       (origin || $('query')).focus();
       returnRoom=null;
-    }
+    }else if(directoryPage!==previousDirectory) $('listTitle').focus();
     refreshCounts();
   }
 }

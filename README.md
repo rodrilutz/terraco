@@ -31,4 +31,16 @@ node scripts/chat.test.mjs
 
 Para consultar as regras das salas, da moderação e do histórico, veja [Retomar o Terraço](RETOMAR-TERRACO.md).
 
+## Gerar o pacote de publicação
+
+Na raiz do projeto, execute `npm ci` para instalar o Rollup e depois `npm run build`. O pacote em `dist/` inclui o Worker, a configuração de hospedagem e as migrações do banco.
+
+Antes de ativar o Worker atualizado, aplique as migrações pendentes em ordem no banco D1, incluindo `0009_api_protection.sql`. O servidor local aplica essas migrações automaticamente ao iniciar.
+
+### Sessões e limites da API
+
+O cookie anônimo tem assinatura verificada pelo servidor e expira após 30 dias. A migração gera uma chave por banco, compartilhada pelas instâncias da aplicação. Na primeira visita após a atualização, quem tem um cookie antigo recebe outra identidade. Suas rodas anteriores continuam disponíveis por convite, mas deixam de aparecer em “Minhas rodas”.
+
+A API aceita até 8 KiB por pedido. Cada visitante pode enviar 30 mensagens, fazer 60 consultas de presença, fazer 60 consultas de leitura, criar 10 pedidos de abertura de roda e registrar 12 pedidos de denúncia por minuto. Continua valendo o limite de cinco rodas abertas. Pessoas na mesma rede compartilham um teto de 1.200 pedidos por minuto, com limites de 300 envios, 60 pedidos de criação e 100 denúncias. Ao atingir um limite, a API responde com HTTP 429 e informa o tempo de espera no cabeçalho `Retry-After`.
+
 Os desenhos da barra de emojis são do [Twemoji](https://github.com/jdecked/twemoji), de Twitter, Inc. e colaboradores, sob a licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Dez ícones foram reunidos em um único arquivo SVG para uso local.

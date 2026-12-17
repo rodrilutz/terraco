@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {api as handleRequest,purgeExpiredMessages} from '../api.mjs';
 import {rooms} from '../public/rooms.js';
@@ -50,7 +50,7 @@ test('offline submission keeps the text and recipient, offers retry and never st
 
 test('lost response after a real insert can be retried without posting the message twice',async()=>{
   const {sqlite,db}=chatDatabase();
-  const guest=crypto.randomUUID(),field={},button={},status={};
+  const guest=await issuedToken(db),field={},button={},status={};
   const post=nonce=>api(new Request('http://localhost/api/rooms/livre',{
     method:'POST',headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},
     body:JSON.stringify({action:'send',body:'Até já!',nickname:'Rui',nonce})
@@ -97,18 +97,91 @@ test('timeout, unavailable service, invalid reply and explicit rejection give di
 
 function chatDatabase(){
   const sqlite=new DatabaseSync(':memory:');
-  sqlite.exec(readFileSync(new URL('../drizzle/0000_chat.sql',import.meta.url),'utf8'));
+  const migrations = new URL('../drizzle/', import.meta.url);
+  for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) {
+    sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
+  }
   const db={prepare(sql){return {bind(...args){const q=sqlite.prepare(sql);return {all:()=>({results:q.all(...args)}),run:()=>q.run(...args)}}}}};
-  sqlite.exec(readFileSync(new URL('../drizzle/0001_rodas.sql',import.meta.url),'utf8'));
-  sqlite.exec(readFileSync(new URL('../drizzle/0002_room_activity.sql',import.meta.url),'utf8'));
-  sqlite.exec(readFileSync(new URL('../drizzle/0003_message_reports.sql',import.meta.url),'utf8'));
-  sqlite.exec(readFileSync(new URL('../drizzle/0004_room_visits.sql',import.meta.url),'utf8'));
-  sqlite.exec(readFileSync(new URL('../drizzle/0005_message_recipient.sql',import.meta.url),'utf8'));
-  sqlite.exec(readFileSync(new URL('../drizzle/0006_roda_name_key.sql',import.meta.url),'utf8'));
-  sqlite.exec(readFileSync(new URL('../drizzle/0007_multiple_rodas.sql',import.meta.url),'utf8'));
-  sqlite.exec(readFileSync(new URL('../drizzle/0008_creation_network.sql',import.meta.url),'utf8'));
   return {sqlite,db};
 }
+
+async function issuedToken(db) {
+  const response = await api(new Request('https://localhost/api/rooms'), db);
+  assert.equal(response.status, 200);
+  return response.headers.get('Set-Cookie').split(';')[0].slice('terraco='.length);
+}
+
+test('visitor sessions require a server signature and expire after 30 days', async t => {
+  const {sqlite, db} = chatDatabase();
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now);
+  const directory = cookie => api(new Request('https://localhost/api/rooms?directory=1', {
+    headers: {Cookie:'terraco=' + cookie}
+  }), db);
+  try {
+    const token = await issuedToken(db);
+    const [guest, expires] = token.split('.');
+    sqlite.prepare('INSERT INTO rodas(id,owner,name,host,expires) VALUES (?,?,?,?,?)')
+      .run('fixture',guest,'Roda de teste','Lia',Number(expires)*1000 + 60000);
+    const accepted = await directory(token);
+    assert.equal(accepted.headers.get('Set-Cookie'), null);
+    assert.equal((await accepted.json()).rodas[0].mine, 1);
+    const changed = token.slice(0,-1) + (token.endsWith('0') ? '1' : '0');
+    for (const invalid of [guest, changed]) {
+      const response = await directory(invalid);
+      assert.equal((await response.json()).rodas[0].mine, 0);
+      assert.match(response.headers.get('Set-Cookie'), /HttpOnly; SameSite=Strict; Secure/);
+    }
+    clock.mock.mockImplementation(() => Number(expires)*1000);
+    const expired = await directory(token);
+    assert.equal((await expired.json()).rodas[0].mine, 0);
+    assert.ok(expired.headers.get('Set-Cookie'));
+  } finally { sqlite.close(); }
+});
+
+test('API limits JSON bytes including bodies with no declared length', async () => {
+  const {sqlite, db} = chatDatabase();
+  const send = (body, headers={}) => api(new Request('https://localhost/api/rooms/livre', {
+    method:'POST', headers:{'Content-Type':'application/json', ...headers}, body, duplex:'half'
+  }), db);
+  try {
+    const json = JSON.stringify({action:'poll', nickname:'Lia'});
+    assert.equal((await send(json.padEnd(8192))).status, 200);
+    assert.equal((await send(json, {'Content-Length':'8193'})).status, 413);
+    const body = new ReadableStream({start(controller) {
+      controller.enqueue(new TextEncoder().encode(json.padEnd(8191)));
+      controller.enqueue(new TextEncoder().encode('á'));
+      controller.close();
+    }});
+    assert.equal((await send(body)).status, 413);
+  } finally { sqlite.close(); }
+});
+
+test('rate limits are atomic, shared by network and reset in the next minute', async t => {
+  const {sqlite, db} = chatDatabase();
+  const start = Math.floor(Date.now()/60000)*60000;
+  const clock = t.mock.method(Date, 'now', () => start);
+  const send = (token, address) => api(new Request('https://localhost/api/rooms/livre', {
+    method:'POST', headers:{Cookie:'terraco='+token,'Content-Type':'application/json'},
+    body: JSON.stringify({action:'send', nickname:'Lia', body:'Olá', nonce:crypto.randomUUID()})
+  }), db, address);
+  try {
+    const a = await issuedToken(db), b = await issuedToken(db);
+    const address = '192.0.2.10';
+    assert.equal((await send(a,address)).status, 200);
+    sqlite.prepare("UPDATE api_rate_windows SET hits=29 WHERE subject=? AND operation='send'").run('guest:'+a.split('.')[0]);
+    const pair = await Promise.all([send(a,address), send(a,address)]);
+    assert.deepEqual(pair.map(r=>r.status).sort(), [200,429]);
+    assert.equal(pair.find(r=>r.status===429).headers.get('Retry-After'), '60');
+    assert.equal((await send(b,address)).status, 200);
+    sqlite.exec("UPDATE api_rate_windows SET hits=300 WHERE subject LIKE 'network:%' AND operation='send'");
+    assert.equal((await send(b,address)).status, 429);
+    assert.equal((await send(b,'192.0.2.11')).status, 200);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM messages').get().n, 4);
+    clock.mock.mockImplementation(() => start + 60000);
+    assert.equal((await send(a,address)).status, 200);
+  } finally { sqlite.close(); }
+});
 
 test('open rooms reserve equivalent names across owners, including permanent and legacy rooms',async()=>{
   const {sqlite,db}=chatDatabase();
@@ -133,7 +206,7 @@ test('open rooms reserve equivalent names across owners, including permanent and
 
 test('each owner can have five open rodas, released only by expiry',async()=>{
   const {sqlite,db}=chatDatabase();
-  const owner=crypto.randomUUID(),visitor=crypto.randomUUID();
+  const owner=await issuedToken(db),visitor=await issuedToken(db);
   const call=(path,guest,body)=>api(new Request('http://localhost/api/rooms'+path,{
     method:'POST',headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},body:JSON.stringify(body)
   }),db,guest===owner?'192.0.2.10':'192.0.2.11');
@@ -185,7 +258,7 @@ test('new sessions on the same connection share the five-room limit without shar
 
 test('room history records each admission and departure once, including room changes and timeouts',async()=>{
   const {sqlite,db}=chatDatabase();
-  const guest=crypto.randomUUID(), reader=crypto.randomUUID();
+  const guest=await issuedToken(db), reader=await issuedToken(db);
   const call=async(room,who,nickname,body={})=>{
     const response=await api(new Request('http://localhost/api/rooms/'+room,{
       method:'POST',headers:{Cookie:'terraco='+who,'Content-Type':'application/json'},
@@ -211,7 +284,7 @@ test('room history records each admission and departure once, including room cha
     const again=await call('games',guest,'Bia');
     assert.deepEqual(again.events.map(e=>e.kind),['join','leave','join']);
     // Simulate the last heartbeat having arrived 36 seconds ago.
-    sqlite.prepare('UPDATE presence SET seen=? WHERE guest=?').run(Date.now()-36000,guest);
+    sqlite.prepare('UPDATE presence SET seen=? WHERE guest=?').run(Date.now()-36000,guest.split('.')[0]);
     const expired=await call('games',reader,'Rui');
     assert.equal(expired.events.filter(e=>e.kind==='leave' && e.nickname==='Bia').length,2);
     const rejoined=await call('games',guest,'Bia',{afterEvent:expired.events.at(-1).id});
@@ -223,7 +296,7 @@ test('room history records each admission and departure once, including room cha
 
 test('message moderation uses room-specific authors and a private review queue',async()=>{
   const {db,sqlite}=chatDatabase();
-  const sender=crypto.randomUUID(), reader=crypto.randomUUID(), other=crypto.randomUUID();
+  const sender=await issuedToken(db), reader=await issuedToken(db), other=await issuedToken(db);
   const call=(room,guest,data)=>api(new Request('http://localhost/api/rooms/'+room,{
     method:'POST',headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},
     body:JSON.stringify({nickname:'Mesmo apelido',...data})
@@ -232,7 +305,7 @@ test('message moderation uses room-specific authors and a private review queue',
   const send={action:'send',nonce:crypto.randomUUID(),body:'Texto original'};
   try {
     const roda='roda-'+crypto.randomUUID();
-    sqlite.prepare('INSERT INTO rodas(id,owner,name,host,expires) VALUES (?,?,?,?,?)').run(roda,sender,'Teste','Lia',Date.now()+60000);
+    sqlite.prepare('INSERT INTO rodas(id,owner,name,host,expires) VALUES (?,?,?,?,?)').run(roda,sender.split('.')[0],'Teste','Lia',Date.now()+60000);
     for(const room of ['livre',roda]){
       const payload={...send,nonce:crypto.randomUUID()};
       const sent=await (await call(room,sender,payload)).json();
@@ -243,7 +316,7 @@ test('message moderation uses room-specific authors and a private review queue',
       const history=await (await call(room,reader,poll)).json();
       const m=history.messages.at(-1);
       assert.match(m.author,/^[0-9a-f]{64}$/);
-      assert.ok(!JSON.stringify(m).includes(sender));
+      assert.ok(!JSON.stringify(m).includes(sender.split('.')[0]));
       assert.equal(m.receipt,null);
       assert.equal((await call('games',reader,report)).status,404);
       assert.equal((await call(room,reader,{...report,reason:'inválido'})).status,400);
@@ -286,20 +359,20 @@ test('the lobby highlights available rooms with recurring activity, then live co
   }),db);
   try {
     assert.deepEqual((await directory()).featured,[]);
-    const guest=crypto.randomUUID();
+    const guest=await issuedToken(db);
     const message={action:'send',nonce:crypto.randomUUID(),body:'Oi'};
     await post('livre',guest,message);
     await post('livre',guest,message);
     await post('livre',guest,{action:'poll'});
     assert.deepEqual({...sqlite.prepare("SELECT visits,messages FROM room_activity WHERE room='livre'").get()},{visits:1,messages:1});
-    await post('livre',crypto.randomUUID(),{action:'poll'});
+    await post('livre',await issuedToken(db),{action:'poll'});
     const live=await directory();
     assert.deepEqual(live.featured,['livre']);
     assert.equal(live.recurring,false);
     const day=Math.floor(Date.now()/86400000);
     const history=sqlite.prepare('INSERT INTO room_activity(day,room,visits,messages) VALUES (?,?,?,?)');
     for(const [room,visits] of [['livre',10],['games',5],['musica',3],['cinema',1]]){
-      if(room!=='livre')await post(room,crypto.randomUUID(),{action:'poll'});
+      if(room!=='livre')await post(room,await issuedToken(db),{action:'poll'});
       history.run(day-1,room,visits,8);
     }
     history.run(day-2,'games',2,1);
@@ -307,7 +380,7 @@ test('the lobby highlights available rooms with recurring activity, then live co
     const ranked=await directory();
     assert.equal(ranked.recurring,true);
     assert.deepEqual(ranked.featured,['games','livre','musica']);
-    for(let i=1;i<30;i++)await post('games',crypto.randomUUID(),{action:'poll'});
+    for(let i=1;i<30;i++)await post('games',await issuedToken(db),{action:'poll'});
     assert.deepEqual((await directory()).featured,['livre','musica','cinema']);
   } finally {sqlite.close()}
 });
@@ -316,13 +389,13 @@ test('two-hour retention hides expired history and deletes it across all rooms',
   const {sqlite,db}=chatDatabase();
   try {
     const now=Date.now(), cutoff=now-7200000;
-    const guest=crypto.randomUUID(), roda='roda-'+crypto.randomUUID();
-    sqlite.prepare('INSERT INTO rodas(id,owner,name,host,expires) VALUES (?,?,?,?,?)').run(roda,guest,'Conversa','Lia',now+60000);
+    const guest=await issuedToken(db), roda='roda-'+crypto.randomUUID();
+    sqlite.prepare('INSERT INTO rodas(id,owner,name,host,expires) VALUES (?,?,?,?,?)').run(roda,guest.split('.')[0],'Conversa','Lia',now+60000);
     // Prime the request sweep before seeding data to test the read boundary independently.
     await api(new Request('http://localhost/api/rooms'),db);
     const insert=sqlite.prepare('INSERT INTO messages(room,guest,nickname,body,sent,nonce) VALUES (?,?,?,?,?,?)');
     for(const room of ['livre',roda]){
-      for(const sent of [cutoff-1,cutoff,now-60000])insert.run(room,guest,'Lia','texto',sent,crypto.randomUUID());
+      for(const sent of [cutoff-1,cutoff,now-60000])insert.run(room,guest.split('.')[0],'Lia','texto',sent,crypto.randomUUID());
       for(const after of [0,1]){
         const response=await api(new Request('http://localhost/api/rooms/'+room,{method:'POST',
           headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},
@@ -341,7 +414,7 @@ test('two-hour retention hides expired history and deletes it across all rooms',
 
 test('public mentions reach the room and highlight only the chosen participant',async()=>{
   const {sqlite,db}=chatDatabase();
-  const [sender,target,observer]=Array.from({length:3},()=>crypto.randomUUID());
+  const [sender,target,observer]=await Promise.all(Array.from({length:3},()=>issuedToken(db)));
   const call=(visitor,nickname,extra={},room='livre')=>api(new Request('http://localhost/api/rooms/'+room,{
     method:'POST',headers:{Cookie:'terraco='+visitor,'Content-Type':'application/json'},
     body:JSON.stringify({action:'poll',nickname,...extra})
@@ -403,7 +476,7 @@ test('a shared roda welcomes a friend, records reports and closes after standing
   const call=(path,session,body)=>api(new Request('http://localhost/api/rooms'+path,{
     method:body?'POST':'GET',headers:{Cookie:session,'Content-Type':'application/json'},body:JSON.stringify(body)
   }),db);
-  const host='terraco='+crypto.randomUUID(), friend='terraco='+crypto.randomUUID();
+  const host='terraco='+await issuedToken(db), friend='terraco='+await issuedToken(db);
   const create={action:'create',nickname:'Dani',name:'Uma música para hoje?'};
   assert.equal((await call('',host,{...create,name:' '.repeat(4)})).status,400);
   assert.equal((await call('',host,{...create,name:'x'.repeat(61)})).status,400);
@@ -460,7 +533,7 @@ test('a shared roda welcomes a friend, records reports and closes after standing
 for (const kind of ['fixed room','roda']) {
   test(kind+' admits only one visitor to the last seat and releases inactive seats',async()=>{
     const {sqlite,db}=chatDatabase();
-    const guests=Array.from({length:32},()=>crypto.randomUUID());
+    const guests=await Promise.all(Array.from({length:32},()=>issuedToken(db)));
     const post=(path,guest,body)=>api(new Request('http://localhost/api/rooms'+path,{
       method:'POST',headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},
       body:JSON.stringify({nickname:'Visitante',...body})
@@ -480,12 +553,12 @@ for (const kind of ['fixed room','roda']) {
       assert.equal((await send(guests[0],'Estou na sala')).status,200);
       assert.equal((await post('/games',outsider,{action:'poll'})).status,200);
       assert.equal((await send(outsider,'Sem vaga')).status,409);
-      assert.equal(sqlite.prepare('SELECT room FROM presence WHERE guest=?').get(outsider).room,'games');
+      assert.equal(sqlite.prepare('SELECT room FROM presence WHERE guest=?').get(outsider.split('.')[0]).room,'games');
       assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM messages WHERE room=?').get(room).n,1);
       assert.equal((await post('/'+room,guests[0],{action:'leave'})).status,200);
       assert.equal((await join(outsider)).status,200);
       assert.equal((await join(guests[0])).status,409);
-      sqlite.prepare('UPDATE presence SET seen=? WHERE guest=?').run(Date.now()-35000,guests[1]);
+      sqlite.prepare('UPDATE presence SET seen=? WHERE guest=?').run(Date.now()-35000,guests[1].split('.')[0]);
       const reentry=await join(guests[0]);
       assert.equal(reentry.status,200);
       const view=await reentry.json();

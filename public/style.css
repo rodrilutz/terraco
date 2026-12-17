@@ -46,10 +46,15 @@
 #people h2 { display:flex; align-items:center; gap:.5rem; margin:0 0 .65rem; font-size:1rem }
 #peopleCount { color:var(--blue); font-size:.85rem }
 #peopleList { margin:0; padding:0; list-style:none; max-height:54dvh; overflow:auto }
-#peopleList li { display:flex; align-items:center; gap:.5rem; min-height:40px }
-#peopleList li::before { content:''; width:7px; height:7px; flex:none; border-radius:50%; background:#448261 }
-#peopleList button,#peopleList span { border:0; background:transparent; text-align:left; padding:.4rem; overflow-wrap:anywhere }
-#peopleList button:hover { color:var(--blue); text-decoration:underline }
+#peopleList li + li { border-top:1px solid var(--line) }
+#peopleList button, #peopleList li > span {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.15rem .5rem;
+  width:100%; min-height:44px; padding:.45rem .4rem; border:0; border-radius:6px;
+  background:transparent; text-align:left; overflow-wrap:anywhere;
+}
+#peopleList .mention-action { margin-inline-start:auto; color:var(--blue); font-size:.82rem; font-weight:600 }
+#peopleList button:hover, #peopleList button:focus-visible { background:#eeedf8 }
+#peopleList button:focus-visible { outline-offset:-3px }
 #peopleBtn { display:none }
 .draft-wrap { position:relative; flex:1 }
 #composer .draft-wrap input { width:100%; height:100% }
@@ -82,8 +87,27 @@
 .featured .hero h1 br, .featured .hero-copy p { display:none }
 .featured .hero h1 em::before { content:' ' }
 .featured .section-top { margin-bottom:1rem }
-#directoryLink { display:table; margin:1rem auto; padding:.5rem; color:var(--blue); text-decoration:underline; text-underline-offset:.2em }
-#allRooms { display:block; margin:1rem auto 0; padding:.6rem 1rem; min-height:44px; border:1px solid var(--line); border-radius:9px; color:var(--blue); background:white; font-weight:600 }
+.directory-heading {
+  display:grid; grid-template-columns:minmax(0,1fr) auto minmax(10rem,14.7rem);
+  align-items:center; gap:.75rem 1rem;
+}
+#directoryLink, #allRooms {
+  display:inline-flex; align-items:center; justify-content:center; gap:.5rem;
+  min-height:44px; padding:.55rem .85rem; border-radius:9px;
+  font-weight:600; line-height:1.3;
+}
+#directoryLink { color:var(--blue); background:transparent; font-size:.94rem }
+#directoryLink:hover { background:#eeedf8; text-decoration:underline; text-underline-offset:.2em }
+#allRooms {
+  display:flex; width:fit-content; max-width:100%; margin:1.25rem auto 0;
+  border:1px solid transparent; padding-inline:1.1rem; background:var(--blue); color:white;
+}
+#allRooms:hover { background:#29338e }
+#listTitle:focus-visible { outline:3px solid #2459c8; outline-offset:4px }
+@media (max-width:600px) {
+  .directory-heading { grid-template-columns:minmax(0,1fr) auto; gap:.5rem }
+  .directory-heading .search { grid-column:1 / -1 }
+}
 #emojiChoices {
   display:grid; grid-template-columns:repeat(10, minmax(0, 44px)); justify-content:start;
   padding:6px 14px 0; border-top:1px solid var(--line);

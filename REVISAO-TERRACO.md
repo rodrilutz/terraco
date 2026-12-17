@@ -1,5 +1,46 @@
 # Revisão do Terraço
 
+## Auditoria de UX/UI para iPhone e Android
+
+O primeiro ajuste recomendado é dar prioridade à escrita com o teclado aberto. Em seguida, convém tratar a tentativa de mencionar uma pessoa quando a busca não encontra ninguém. Essa combinação afeta o fluxo principal de uma sala movimentada.
+
+### Evidência por tamanho de tela
+
+As medidas abaixo foram calculadas a partir de `public/style.css`, com o teclado fechado e a altura dinâmica igual à altura indicada. São perfis de viewport em pixels CSS. A renderização no Edge foi interrompida por acesso negado no Windows. Não houve medição visual no Safari ou no Chrome móvel.
+
+| Viewport | Altura calculada do histórico | Emojis | Enviar | Participantes |
+|---|---:|---|---|---|
+| 320 × 568 | 256 px | 2 linhas | Abaixo do campo | Painel recolhível |
+| 360 × 800 | 360 px | 2 linhas | Abaixo do campo | Painel recolhível |
+| 375 × 667 | 300 px | 2 linhas | Abaixo do campo | Painel recolhível |
+| 390 × 844 | 380 px | 2 linhas | Ao lado do campo | Painel recolhível |
+| 412 × 915 | 412 px | 2 linhas | Ao lado do campo | Painel recolhível |
+| 844 × 390, paisagem | 220 px | 1 linha | Ao lado do campo | Lateral permanente |
+
+### Achados e critérios de aceite
+
+| Prioridade | O que acontece hoje | Mudança recomendada e como conferir |
+|---|---|---|
+| Alta | Até 520 px, a faixa dos dez emojis reserva pelo menos 95 px antes de escrever. Até 380 px, o botão Enviar ocupa outra linha. A mensagem de falha e o destinatário também ocupam espaço nessa área. A posição final com teclado depende do navegador. | Recolher os emojis atrás de um botão “Emojis”. Manter campo e envio juntos quando couberem, permitindo a quebra com texto ampliado. No Safari e no Chrome, escrever, mencionar e repetir um envio com o teclado aberto. A última mensagem, o campo e a ação de envio devem continuar alcançáveis sem fechar o teclado. [Comportamento do viewport no Chrome Android](https://developer.chrome.com/blog/viewport-resize-behavior/) |
+| Alta | No teste com controles simulados, depois de selecionar Ana e digitar outro `@apelido` sem resultado, apareceu “Ninguém encontrado”. Enter continuou disponível para a submissão normal e Ana permaneceu selecionada. O texto digitado pode sugerir um destinatário diferente do efetivo. | Enquanto a sugestão estiver aberta e vazia, impedir que Enter envie por engano. Oferecer uma saída clara para manter o trecho como texto comum. Testar com e sem destinatário anterior, incluindo a tecla de ação do teclado virtual e o botão Enviar. |
+| Média | Em paisagem a partir de 761 px de largura, o painel de participantes se torna permanente. A 844 × 390, o histórico ainda ocupa no mínimo 220 px, além do cabeçalho, das ações e do campo. | Manter a lista recolhível em celulares de pouca altura. Girar o aparelho com uma menção e um rascunho ativos. Ambos devem sobreviver à rotação, com o campo e a conversa acessíveis. |
+| Média | O menu de moderação tem mínimo de 32 × 28 px, remover o destinatário mede 32 × 32 px e fechar um diálogo mede 40 × 40 px. A lista de participantes já oferece linhas com pelo menos 44 px de altura. | Ampliar a área de toque dos três controles, preservando o tamanho visual dos ícones. Como meta do produto, usar 44–48 px CSS e validar toques próximos à borda. A WCAG 2.2 usa 24 × 24 px CSS no critério mínimo, com exceções de espaçamento. As dimensões atuais, por si sós, não demonstram falha nesse critério. [WCAG sobre tamanho dos alvos](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) |
+| Média | Ao focar a busca do saguão, o campo usa `0.94rem`, cerca de 15 px com a configuração padrão. Em “Criar sala”, o foco automático no primeiro campo também pode abrir o teclado antes da leitura da explicação. | Testar o foco e o zoom no Safari com a busca a 1 rem. No diálogo, conferir que o título, o campo ativo e a ação final ficam alcançáveis com texto ampliado. Preservar o zoom do navegador. [WCAG sobre reorganização do conteúdo](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) |
+
+### O que preservar
+
+- No saguão em retrato, os cartões ficam em uma coluna, a busca ocupa a linha inteira e Favoritas permanece junto ao título. O contraste calculado entre o texto branco e o fundo azul de “Ver todas as salas” é de 8,43:1.
+- Na sala, selecionar a segunda de duas pessoas chamadas Ana conservou o rascunho e devolveu o foco ao campo no ensaio com controles simulados. O destinatário aparece com o aviso “Visível para a sala”. O contraste calculado do texto “Mencionar” sobre o painel é de 8,04:1.
+- O histórico só acompanha automaticamente as mensagens recebidas quando a pessoa já está perto do fim. Preservar essa regra permite reler uma conversa sem perder a posição.
+
+### Validação em aparelhos
+
+1. **Safari no iPhone e Chrome no Android.** Percorrer saguão, busca, favoritas, entrada por apelido, menção na lista e envio. Repetir com teclado aberto, em paisagem e com o tamanho de texto aumentado. Verificar rolagem horizontal a 320 px CSS e no zoom equivalente.
+2. **VoiceOver e TalkBack.** Entrar em Participantes, distinguir dois apelidos iguais, selecionar uma pessoa, ouvir o destinatário e voltar à escrita. Depois remover a menção e verificar o anúncio.
+3. **Convite e moderação.** Compartilhar o convite por HTTPS, cancelar e retornar à sala. Abrir o menu de uma mensagem e cancelar a denúncia. Conferir que o foco retorna a um controle visível e que o rascunho é mantido.
+
+Os 19 testes automatizados do projeto passaram. O ensaio de menções usou controles simulados. Teclados virtuais, leitura por voz, compartilhamento nativo e enquadramento visual continuam pendentes em aparelhos físicos.
+
 ## 14 de dezembro de 2026 — envio de mensagens e conexão
 
 | Achado | Correção e evidência |

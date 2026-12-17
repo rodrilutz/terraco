@@ -19,7 +19,7 @@ export function initParticipants(chooseRecipient){
     close();
     panel.classList.remove('expanded');
     toggle.setAttribute('aria-expanded','false');
-    chooseRecipient({id:person.id,nickname:person.nickname});
+    chooseRecipient({id:person.id,nickname:person.nickname,label:displayName(person)});
     field.focus();
   }
   function highlight(){
@@ -64,7 +64,11 @@ export function initParticipants(chooseRecipient){
       highlight();
     }
   });
-  toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(panel.classList.toggle('expanded')));
+  toggle.onclick=()=>{
+    const expanded=panel.classList.toggle('expanded');
+    toggle.setAttribute('aria-expanded',String(expanded));
+    if(expanded)list.querySelector('button')?.focus();
+  };
   byId('clearRecipient').onclick=()=>{chooseRecipient(null);field.focus()};
   function update(participants){
     const active=participants.filter(p=>!p.recent);
@@ -75,10 +79,15 @@ export function initParticipants(chooseRecipient){
     list.replaceChildren(...people.map(p=>{
       const li=document.createElement('li');
       const name=document.createElement(p.mine?'span':'button');
-      name.textContent=displayName(p)+(p.mine?' (você)':'');
+      const label=displayName(p);
+      name.textContent=label+(p.mine?' (você)':'');
       if(!p.mine){
         name.type='button';name.dataset.person=p.id;
-        name.setAttribute('aria-label','Mencionar '+displayName(p));
+        const action=document.createElement('span');
+        action.className='mention-action';
+        action.textContent='Mencionar';
+        name.append(action);
+        name.setAttribute('aria-label','Mencionar '+label);
         name.onclick=()=>select(p,null);
       }
       li.append(name);return li;

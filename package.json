@@ -9,5 +9,8 @@
     "start": "node scripts/local.mjs",
     "build": "node scripts/build.mjs",
     "test": "node scripts/chat.test.mjs"
+  },
+  "devDependencies": {
+    "rollup": "4.62.2"
   }
 }

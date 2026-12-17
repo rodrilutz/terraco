@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { api, purgeExpiredMessages } from '../api.mjs';
+import {maxBodyBytes} from '../api-protection.mjs';
 const root = new URL('../',import.meta.url);
 mkdirSync(new URL('.chat-data/',root),{recursive:true});
 const sqlite = new DatabaseSync(fileURLToPath(new URL('.chat-data/terraco.sqlite',root)));
@@ -29,7 +30,14 @@ const server=http.createServer(async (req,res)=>{
     const url=new URL(req.url,'http://'+req.headers.host);
     if(url.pathname.startsWith('/api/')){
       const buffers=[];let size=0;
-      for await(const chunk of req){size+=chunk.length;if(size>8192){res.writeHead(413).end();return} buffers.push(chunk)}
+      for await(const chunk of req){
+        size+=chunk.length;
+        if(size>maxBodyBytes){
+          res.writeHead(413,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}).end(JSON.stringify({error:'O pedido ultrapassa o limite de 8 KiB.'}));
+          return;
+        }
+        buffers.push(chunk);
+      }
       const request=new Request(url,{method:req.method,headers:req.headers,body:buffers.length?Buffer.concat(buffers):undefined});
       const response=await api(request,db,req.socket.remoteAddress);
       res.writeHead(response.status,Object.fromEntries(response.headers));

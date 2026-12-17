@@ -12,12 +12,18 @@
   <button type="button" class="room-cta" id="newRoda" aria-haspopup="dialog"><i data-icon="plus"></i>Criar sala</button>
 </section>
 <p id="routeNotice" role="status" hidden></p>
-<section class="directory"><div class="section-top"><h2 id="listTitle">Explore as salas</h2><label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="Buscar sala" aria-label="Buscar sala"></label></div>
+<p id="directoryStatus" role="status" hidden></p>
+<section class="directory" aria-labelledby="listTitle">
+  <div class="section-top directory-heading">
+    <h2 id="listTitle" tabindex="-1">Explore as salas</h2>
+    <a id="directoryLink" href="#favoritas"><i data-icon="star"></i>Favoritas</a>
+    <label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="Buscar sala" aria-label="Buscar sala"></label>
+  </div>
 <div class="filters" aria-label="Filtrar por categoria"></div>
 <section id="waiting" hidden><h3>Esperando companhia</h3><div id="waitingCards" class="cards"></div></section>
 <div id="cards" class="cards"></div><p id="empty" class="empty" hidden></p>
-<button type="button" id="allRooms" hidden>Ver todas as salas</button>
-<a id="directoryLink" href="#favoritas">Ver salas favoritas</a></section></section>
+<button type="button" id="allRooms" hidden>Ver todas as salas<i data-icon="arrow"></i></button>
+</section></section>
 <section id="roomView" hidden><a href="#salas" class="back">‹ Voltar às salas</a><div class="chat-shell"><div class="chat-head"><div id="chatArt"></div><div><h1 id="chatTitle"></h1><p id="chatDesc"></p></div><button id="peopleBtn" aria-expanded="false" aria-controls="people"><i data-icon="users"></i><span>Na sala</span></button></div><div class="room-layout"><div class="conversation"><div class="room-actions"><button type="button" id="invite">Chamar pra roda</button><button type="button" id="mutedPeople" hidden>Silenciados</button><button type="button" id="report" hidden>Denunciar convite</button><span id="reportStatus" role="status"></span></div><p id="arrival" role="status"></p><div id="messages" role="log" aria-label="Mensagens da sala" aria-live="polite"></div><p id="status" role="status"></p><p id="moderationStatus" role="status"></p>
 <div id="emojiChoices" role="group" aria-label="Adicionar emoji à mensagem"></div>
 <div id="recipientBar" hidden><span id="recipientLabel"></span><button id="clearRecipient" type="button" aria-label="Remover destinatário">×</button></div>

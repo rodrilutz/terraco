@@ -1,4 +1,5 @@
 import { rooms } from './public/rooms.js';
+import {maxBodyBytes, readLimitedJson, takeSlot, visitorSession} from './api-protection.mjs';
 
 const roomIds = new Set(rooms.map(room => room.id));
 function roomNameKey(name){
@@ -15,6 +16,11 @@ const messageLifetime = 2 * 60 * 60 * 1000;
 const cleanupAfter = new WeakMap();
 const reportReasons = new Set(['assédio ou ofensa','spam','outro']);
 const quotaKeys=new WeakMap();
+const rateLimits = new Map([
+  ['read', {visitor:60}], ['poll', {visitor:60}], ['leave', {visitor:30}],
+  ['send', {visitor:30, network:300}], ['create', {visitor:10, network:60}],
+  ['report', {visitor:12, network:100}], ['other', {visitor:30}]
+]);
 async function creationNetwork(db,address){
   if(!address || !/^[a-fA-F0-9:.]+$/.test(address))return null;
   if(!address.includes(':') && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(address))return null;
@@ -44,6 +50,7 @@ async function roomAlias(room,guest) {
 }
 
 export async function purgeExpiredMessages(db, now=Date.now()) {
+  await db.prepare('DELETE FROM api_rate_windows WHERE expires<=?').bind(now).run();
   await db.prepare('DELETE FROM rodas WHERE expires<=?').bind(now).run();
   await db.prepare('DELETE FROM messages WHERE sent<=?').bind(now-messageLifetime).run();
   await db.prepare('DELETE FROM room_departures WHERE due<=?').bind(now).run();
@@ -53,10 +60,7 @@ export async function purgeExpiredMessages(db, now=Date.now()) {
 export async function api(request, db, clientAddress) {
   const url = new URL(request.url);
   const now = Date.now();
-  const existing = (request.headers.get('Cookie') || '').match(/(?:^|;\s*)terraco=([a-f0-9-]{36})(?:;|$)/)?.[1];
-  const guest = existing || crypto.randomUUID();
   const headers = {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'};
-  if (!existing) headers['Set-Cookie'] = 'terraco='+guest+'; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict'+(url.protocol==='https:'?'; Secure':'');
   const json = (value, status=200) => new Response(JSON.stringify(value), {status,headers});
   const all = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
   const run = (sql, ...args) => db.prepare(sql).bind(...args).run();
@@ -68,6 +72,37 @@ export async function api(request, db, clientAddress) {
   if (!collection && (parts.length !== 4 || parts[2] !== 'rooms' || (!dynamic && !roomIds.has(room)))) {
     return json({error:'Sala inexistente.'},404);
   }
+  const tooLarge = () => json({error:'O pedido ultrapassa o limite de 8 KiB.'},413);
+  if (Number(request.headers.get('Content-Length')) > maxBodyBytes) return tooLarge();
+  const network = await creationNetwork(db,clientAddress);
+  const networkKey = 'network:' + (network || 'unknown');
+  const windowEnd = (Math.floor(now / 60000) + 1) * 60000;
+  const throttled = () => {
+    const seconds = Math.max(1, Math.ceil((windowEnd - Date.now()) / 1000));
+    headers['Retry-After'] = String(seconds);
+    return json({error:'Limite de pedidos atingido. Tente novamente em '+seconds+' s.'},429);
+  };
+  if (!await takeSlot(db, networkKey, 'all', 1200, windowEnd)) return throttled();
+
+  let data;
+  let operation = 'read';
+  if (request.method !== 'GET') {
+    if (request.method !== 'POST' || !request.headers.get('Content-Type')?.startsWith('application/json') ||
+        (request.headers.has('Origin') && request.headers.get('Origin') !== url.origin)) {
+      return json({error:'Requisição inválida.'},400);
+    }
+    const parsed = await readLimitedJson(request);
+    if (parsed.status === 413) return tooLarge();
+    data = parsed.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return json({error:'Dados inválidos.'},400);
+    operation = data.action === 'reportMessage' ? 'report' : data.action;
+    if (!rateLimits.has(operation)) operation = 'other';
+  }
+  const limit = rateLimits.get(operation);
+  if (limit.network && !await takeSlot(db, networkKey, operation, limit.network, windowEnd)) return throttled();
+  const {guest, cookie} = await visitorSession(request, db, Date.now());
+  if (cookie) headers['Set-Cookie'] = cookie;
+  if (!await takeSlot(db, 'guest:'+guest, operation, limit.visitor, windowEnd)) return throttled();
   // Also sweep on traffic in environments that have no scheduled trigger.
   if (now >= (cleanupAfter.get(db) || 0)) {
     cleanupAfter.set(db,now+60000);
@@ -100,13 +135,10 @@ export async function api(request, db, clientAddress) {
       if (!recurring) featured = available.filter(id=>counts[id]>=2)
         .sort((a,b)=>counts[b]-counts[a] || a.localeCompare(b)).slice(0,3);
     }
-    const network=await creationNetwork(db,clientAddress);
     const [usage]=await all('SELECT COUNT(*) AS total FROM rodas WHERE creation_network=? AND expires>?',network,now);
     return json({counts,recent,rodas,capacity:roomCapacity,ownerRoomLimit,networkAtLimit:usage.total>=ownerRoomLimit,featured,recurring});
   }
-  if(request.method!=='POST' || !request.headers.get('Content-Type')?.startsWith('application/json') || (request.headers.has('Origin') && request.headers.get('Origin')!==url.origin)) return json({error:'Requisição inválida.'},400);
-  const data = await request.json().catch(()=>null);
-  if(!data || typeof data!=='object') return json({error:'Dados inválidos.'},400);
+  if(request.method!=='POST') return json({error:'Requisição inválida.'},400);
   const name = typeof data.nickname==='string' ? data.nickname.trim() : '';
   if (collection) {
     const topic = typeof data.name==='string' ? data.name.trim() : '';
@@ -116,7 +148,6 @@ export async function api(request, db, clientAddress) {
     if (!key) return json({error:'Escolha um nome para a sala.'},400);
     const duplicate=()=>json({error:'Já existe uma sala com esse nome. Escolha outro.'},409);
     if (permanentNames.has(key)) return duplicate();
-    const network=await creationNetwork(db,clientAddress);
     if (!network) return json({error:'Não foi possível verificar sua conexão para criar a sala. Tente novamente mais tarde.'},503);
     await run('DELETE FROM rodas WHERE expires<=?',now);
     // Rooms created before name_key was added still reserve their name until closure.
