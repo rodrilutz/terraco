@@ -1,4 +1,5 @@
 import { rooms } from './public/rooms.js';
+import {nicknameColor} from './public/colors.js';
 import {maxBodyBytes, readLimitedJson, takeSlot, visitorSession} from './api-protection.mjs';
 
 const roomIds = new Set(rooms.map(room => room.id));
@@ -196,16 +197,18 @@ export async function api(request, db, clientAddress) {
   if (data.action!=='send' && data.action!=='poll') return json({error:'Ação desconhecida.'},400);
   // Check capacity and claim the seat in one write, including when a visitor changes rooms.
   const cutoff = now-activeWindow;
-  const admitted = await all(`INSERT INTO presence (guest,room,nickname,seen)
-    SELECT ?,?,?,?
+  const admitted = await all(`INSERT INTO presence (guest,room,nickname,color,seen)
+    SELECT ?,?,?,?,?
     WHERE (?=0 OR EXISTS (SELECT 1 FROM rodas WHERE id=? AND expires>?))
       AND (EXISTS (SELECT 1 FROM presence WHERE guest=? AND room=? AND seen>?)
         OR (SELECT COUNT(*) FROM presence WHERE room=? AND seen>?) < ?)
     ON CONFLICT(guest) DO UPDATE SET room=excluded.room,
       nickname=CASE WHEN presence.room=excluded.room AND presence.seen>? THEN presence.nickname ELSE excluded.nickname END,
+      color=CASE WHEN presence.room=excluded.room AND presence.seen>? AND ?=0 THEN presence.color ELSE excluded.color END,
       seen=excluded.seen
     RETURNING nickname`,
-    guest,room,name,now,Number(dynamic),room,now,guest,room,cutoff,room,cutoff,roomCapacity,cutoff);
+    guest,room,name,nicknameColor(data.color),now,Number(dynamic),room,now,guest,room,cutoff,room,cutoff,roomCapacity,cutoff,cutoff,
+    Number(data.action==='poll' && data.confirmColor===true));
   if (!admitted.length) {
     if (dynamic && !(await all('SELECT id FROM rodas WHERE id=? AND expires>?',room,now)).length) return closed();
     return json({error:'Sala lotada. Tente novamente quando houver uma vaga.'},409);
@@ -215,21 +218,27 @@ export async function api(request, db, clientAddress) {
     if(!aliases.has(sender))aliases.set(sender,roomAlias(room,sender));
     return aliases.get(sender);
   }
-  const people=await all('SELECT guest,nickname,(seen<=?) AS recent,(guest=?) AS mine FROM presence WHERE room=? AND seen>? ORDER BY nickname,guest',cutoff,guest,room,now-presenceLifetime);
+  const people=await all('SELECT guest,nickname,color,(seen<=?) AS recent,(guest=?) AS mine FROM presence WHERE room=? AND seen>? ORDER BY nickname,guest',cutoff,guest,room,now-presenceLifetime);
   const participants=await Promise.all(people.map(async({guest:sender,...person})=>({...person,id:await authorOf(sender)})));
+  let inserted=[];
+  if(data.action==='send'){
+    // An expired row can still hold this receipt until the next scheduled sweep.
+    await run('DELETE FROM messages WHERE guest=? AND nonce=? AND sent<=?',guest,data.nonce,now-messageLifetime);
+  }
   if(data.action==='send' && data.recipient!=null){
     const index=participants.findIndex(p=>!p.mine && !p.recent && p.id===data.recipient);
-    const inserted=index<0?[]:await all(`INSERT INTO messages(room,guest,nickname,body,sent,nonce,recipient,recipient_name)
-      SELECT ?,?,?,?,?,?,guest,nickname FROM presence WHERE guest=? AND room=? AND seen>?
+    if(index>=0)inserted=await all(`INSERT INTO messages(room,guest,nickname,body,sent,nonce,recipient,recipient_name,recipient_color)
+      SELECT ?,?,?,?,?,?,guest,nickname,color FROM presence WHERE guest=? AND room=? AND seen>?
       ON CONFLICT(guest,nonce) DO NOTHING RETURNING id`,room,guest,admitted[0].nickname,body,now,data.nonce,people[index].guest,room,cutoff);
-    if(!inserted.length && !(await all('SELECT id FROM messages WHERE guest=? AND room=? AND nonce=?',guest,room,data.nonce)).length){
-      return json({error:'Essa pessoa saiu da sala. Escolha outro nome ou remova o destinatário.'},422);
-    }
   }else if(data.action==='send') {
-    await run('INSERT INTO messages (room, guest, nickname, body, sent, nonce) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(guest, nonce) DO NOTHING',room,guest,admitted[0].nickname,body,now,data.nonce);
+    inserted=await all('INSERT INTO messages (room, guest, nickname, body, sent, nonce) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(guest, nonce) DO NOTHING RETURNING id',room,guest,admitted[0].nickname,body,now,data.nonce);
+  }
+  if(data.action==='send' && !inserted.length){
+    const existing=await all('SELECT id FROM messages WHERE guest=? AND room=? AND nonce=? AND sent>?',guest,room,data.nonce,now-messageLifetime);
+    if(!existing.length)return json({error:data.recipient?'Essa pessoa saiu da sala. Escolha outro nome ou remova o destinatário.':'Não foi possível confirmar este envio.'},422);
   }
   const historySince=Date.now()-messageLifetime;
-  const select="SELECT id,guest,nickname,body,sent,recipient_name AS recipientName,(recipient=?) AS forMe,(guest=?) AS mine, CASE WHEN guest=? THEN nonce END AS receipt FROM messages WHERE room=? AND sent>? AND body<>''";
+  const select="SELECT id,guest,nickname,body,sent,recipient_name AS recipientName,recipient_color AS recipientColor,(recipient=?) AS forMe,(guest=?) AS mine, CASE WHEN guest=? THEN nonce END AS receipt FROM messages WHERE room=? AND sent>? AND body<>''";
   const after=Number(data.after)||0;
   const bounds=[guest,guest,guest,room,historySince];
   const rows=after>0 ? await all(select+' AND id>? ORDER BY id LIMIT 100',...bounds,after) : (await all(select+' ORDER BY id DESC LIMIT 60',...bounds)).reverse();
@@ -242,5 +251,5 @@ export async function api(request, db, clientAddress) {
   const removed=await all(`SELECT DISTINCT r.message_id FROM message_reports r
     JOIN message_reviews v ON v.message_id=r.message_id
     WHERE r.room=? AND v.decision='remover' AND v.reviewed>?`,room,historySince);
-  return json({messages,events,removed:removed.map(row=>row.message_id),historySince,people:participants.filter(row=>!row.recent).map(row=>row.nickname),participants});
+  return json({messages,events,sendReceipt:data.action==='send'?data.nonce:undefined,removed:removed.map(row=>row.message_id),historySince,people:participants.filter(row=>!row.recent).map(row=>row.nickname),participants});
 }

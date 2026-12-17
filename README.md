@@ -35,7 +35,7 @@ Para consultar as regras das salas, da moderação e do histórico, veja [Retoma
 
 Na raiz do projeto, execute `npm ci` para instalar o Rollup e depois `npm run build`. O pacote em `dist/` inclui o Worker, a configuração de hospedagem e as migrações do banco.
 
-Antes de ativar o Worker atualizado, aplique as migrações pendentes em ordem no banco D1, incluindo `0009_api_protection.sql`. O servidor local aplica essas migrações automaticamente ao iniciar.
+Antes de ativar o Worker atualizado, aplique as migrações pendentes em ordem no banco D1, até `0010_nickname_colors.sql`. O servidor local aplica essas migrações automaticamente ao iniciar.
 
 ### Sessões e limites da API
 

@@ -46,14 +46,20 @@
 #people h2 { display:flex; align-items:center; gap:.5rem; margin:0 0 .65rem; font-size:1rem }
 #peopleCount { color:var(--blue); font-size:.85rem }
 #peopleList { margin:0; padding:0; list-style:none; max-height:54dvh; overflow:auto }
-#peopleList li + li { border-top:1px solid var(--line) }
+#peopleList li + li { margin-top:4px }
 #peopleList button, #peopleList li > span {
-  display:flex; align-items:center; flex-wrap:wrap; gap:.15rem .5rem;
-  width:100%; min-height:44px; padding:.45rem .4rem; border:0; border-radius:6px;
-  background:transparent; text-align:left; overflow-wrap:anywhere;
+  display:grid; grid-template-columns:minmax(0,1fr); align-content:center; gap:.25rem;
+  width:100%; min-height:44px; padding:.5rem .6rem; border:0; border-radius:6px;
+  background:var(--nickname-tint); border-inline-start:3px solid var(--nickname-ink);
+  text-align:left; overflow-wrap:anywhere;
 }
-#peopleList .mention-action { margin-inline-start:auto; color:var(--blue); font-size:.82rem; font-weight:600 }
-#peopleList button:hover, #peopleList button:focus-visible { background:#eeedf8 }
+#peopleList .mention-action {
+  justify-self:start; padding:.12rem .5rem; border:1px solid currentColor; border-radius:1rem;
+  background:white; font-size:.78rem; line-height:1.3; font-weight:600;
+}
+#peopleList button:hover .mention-action, #peopleList button:focus-visible .mention-action {
+  background:var(--nickname-ink); border-color:var(--nickname-ink); color:white;
+}
 #peopleList button:focus-visible { outline-offset:-3px }
 #peopleBtn { display:none }
 .draft-wrap { position:relative; flex:1 }
@@ -69,6 +75,34 @@
 #recipientBar { display:flex; align-items:center; gap:.5rem; padding:0 14px; font-size:.88rem; color:#37408f; overflow-wrap:anywhere }
 #clearRecipient { border:0; border-radius:50%; background:#eef0fe; width:32px; height:32px; flex:none }
 .message.addressed p { background:#fff1cb; border-left:3px solid #986319 }
+.message.directed p { background:var(--nickname-tint); border-inline-start:3px solid var(--nickname-ink) }
+#peopleList button, #peopleList li > span, #mentions [role=option] { color:var(--nickname-ink) }
+.color-picker { min-width:0; margin:0 0 1rem; padding:0; border:0 }
+.color-picker legend { padding:0; font-weight:650 }
+.color-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,3.65rem),1fr)); gap:4px; margin-top:.4rem }
+.color-options label {
+  position:relative; display:grid; justify-items:center; align-content:center; gap:5px;
+  min-height:3.55rem; padding:4px 0; border-radius:9px; cursor:pointer;
+  font-size:.76rem; line-height:1.25; font-weight:550; color:var(--nickname-ink);
+}
+.color-options label:hover { background:var(--nickname-tint) }
+.color-options input {
+  position:absolute; width:1px; height:1px; margin:0; padding:0; border:0; clip-path:inset(50%);
+}
+.color-bubble {
+  position:relative; display:grid; place-items:center; width:2.4rem; height:1.45rem;
+  border:1px solid var(--nickname-ink); border-radius:.75rem; background:var(--nickname-tint);
+}
+.color-bubble::before {
+  content:''; position:absolute; left:.39rem; bottom:-.2rem; width:.35rem; height:.35rem;
+  transform:skewY(-35deg); background:inherit; border-left:inherit; border-bottom:inherit;
+}
+.color-options input:checked + .color-bubble { background:var(--nickname-ink) }
+.color-options input:checked + .color-bubble::after {
+  content:''; width:.57rem; height:.28rem; margin-top:-.14rem;
+  border:solid white; border-width:0 0 2px 2px; transform:rotate(-45deg);
+}
+.color-options label:has(input:focus-visible) { outline:3px solid var(--blue); outline-offset:-2px }
 @media(max-width:760px){
   .room-layout { grid-template-columns:minmax(0,1fr) }
   #peopleBtn { display:inline-flex }

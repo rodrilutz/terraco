@@ -5,6 +5,14 @@ function newNonce(){
 }
 
 const unconfirmed='Não foi possível confirmar o envio. A mensagem pode ter chegado. Tente novamente.';
+const retryWindow=2*60*60*1000;
+
+export function editDraft(previous,text,recipient){
+  if(previous?.text.trim()===text.trim() && previous.recipient?.id===recipient?.id){
+    return {...previous,text,recipient};
+  }
+  return {text,recipient};
+}
 
 function offlineDraft(draft){
   const sendError=draft.nonce
@@ -25,13 +33,23 @@ function failedDraft(attempt,previousNonce,error){
   return {...attempt,sendError:reason+' '+unconfirmed};
 }
 
-export async function deliverDraft(draft,{online,onPending,send}){
+export async function deliverDraft(draft,{online,onPending,send,confirmResend}){
   if(!online)return {failed:offlineDraft(draft)};
-  const attempt={...draft,nonce:draft.nonce || newNonce(),sendError:''};
+  const now=Date.now();
+  let attemptedAt=draft.attemptedAt;
+  if(!draft.nonce)attemptedAt=now;
+  else if(!Number.isFinite(attemptedAt) || attemptedAt>now || now-attemptedAt>=retryWindow){
+    if(!confirmResend?.())return {cancelled:true};
+    attemptedAt=now;
+  }
+  const attempt={...draft,attemptedAt,nonce:draft.nonce || newNonce(),sendError:''};
   onPending(attempt);
   try{
     const result=await send(attempt.nonce);
-    if(!Array.isArray(result?.messages))throw Error('Resposta inválida');
+    if(!Array.isArray(result?.messages) ||
+      !(result.sendReceipt===attempt.nonce || result.messages.some(m=>m.receipt===attempt.nonce))){
+      throw Error('Resposta sem confirmação deste envio');
+    }
     return {nonce:attempt.nonce,result};
   }catch(error){
     return {nonce:attempt.nonce,status:error.status,failed:failedDraft(attempt,draft.nonce,error)};

@@ -24,7 +24,7 @@ const db={prepare(sql){const statement=sqlite.prepare(sql);return {bind(...args)
 await purgeExpiredMessages(db);
 setInterval(()=>purgeExpiredMessages(db).catch(console.error),60000).unref();
 const types={'html':'text/html','js':'text/javascript','css':'text/css','svg':'image/svg+xml'};
-const paths=new Set(['/index.html','/app.js','/rooms.js','/art.js','/moderation.js','/participants.js','/message-delivery.js','/room-api.js','/style.css','/favicon.svg','/emoji.svg']);
+const paths=new Set(['/index.html','/app.js','/rooms.js','/art.js','/moderation.js','/participants.js','/colors.js','/message-delivery.js','/room-api.js','/style.css','/favicon.svg','/emoji.svg']);
 const server=http.createServer(async (req,res)=>{
   try {
     const url=new URL(req.url,'http://'+req.headers.host);

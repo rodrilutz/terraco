@@ -6,8 +6,9 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {api as handleRequest,purgeExpiredMessages} from '../api.mjs';
 import {rooms} from '../public/rooms.js';
-import {deliverDraft,renderSendControls} from '../public/message-delivery.js';
+import {deliverDraft,editDraft,renderSendControls} from '../public/message-delivery.js';
 import {requestJson} from '../public/room-api.js';
+import {initParticipants} from '../public/participants.js';
 
 const api=(request,db,address='192.0.2.10')=>handleRequest(request,db,address);
 
@@ -27,6 +28,59 @@ test('unfinished HTTP response times out and a subsequent request succeeds',asyn
     server.closeAllConnections();
     await new Promise(resolve=>server.close(resolve));
   }
+});
+
+test('mention decisions survive focus changes and typing after an accepted literal',t=>{
+  const elements=new Map();
+  function element(id){
+    if(!elements.has(id)){
+      elements.set(id,Object.assign(new EventTarget(),{
+        hidden:true,children:[],setAttribute(){},removeAttribute(){},replaceChildren(){},
+        setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end},
+        focus(){document.activeElement=this;this.dispatchEvent(new Event('focus'))}
+      }));
+    }
+    return elements.get(id);
+  }
+  globalThis.document={getElementById:element};
+  t.after(()=>{delete globalThis.document});
+  const field=element('draft'), controls=element('controls'), keep=element('keepMentionText');
+  field.parentElement=controls;
+  controls.contains=node=>node===field || node===keep;
+  const mentions=initParticipants(assert.fail),popup=element('mentionPopup');
+  function type(text){
+    field.value=text;field.selectionStart=field.selectionEnd=text.length;
+    field.dispatchEvent(new Event('input'));
+  }
+  field.focus();type('@desconhecido');
+  assert.equal(popup.hidden,false);
+  controls.dispatchEvent(Object.assign(new Event('focusout'),{relatedTarget:element('emojiPicker')}));
+  element('emojiPicker').focus();
+  assert.equal(popup.hidden,true);
+  assert.equal(mentions.requestMentionChoice(),true);
+  assert.equal(document.activeElement,keep);
+  controls.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{key:'Escape'}));
+  assert.equal(popup.hidden,true);
+  assert.equal(mentions.requestMentionChoice(),true);
+  keep.onclick();type('@desconhecido chegou');
+  assert.equal(popup.hidden,true);
+  assert.equal(mentions.requestMentionChoice(),false);
+  type('Bom dia @desconhecido chegou');
+  assert.equal(popup.hidden,true);
+  assert.equal(mentions.requestMentionChoice(),false);
+  const saved=structuredClone(mentions.syncMentions());
+  mentions.clearDraftMentions();mentions.restoreMentions(saved);
+  assert.equal(mentions.requestMentionChoice(),false);
+  type('Bom dia @desconhecida chegou');
+  field.setSelectionRange(0,0);
+  field.dispatchEvent(Object.assign(new Event('keyup'),{key:'Home'}));
+  assert.equal(popup.hidden,true);
+  assert.equal(mentions.requestMentionChoice(),true);
+  assert.equal(document.activeElement,keep);
+  keep.onclick();
+  type('@desconhecido chegou @outra');
+  assert.equal(popup.hidden,false);
+  assert.equal(mentions.requestMentionChoice(),true);
 });
 
 test('offline submission keeps the text and recipient, offers retry and never starts a request',async()=>{
@@ -71,21 +125,43 @@ test('lost response after a real insert can be retried without posting the messa
     assert.equal(lost.failed.text,'Até já!');
     assert.equal(button.disabled,false);
     const restored=JSON.parse(JSON.stringify(lost.failed));
-    const retry=await deliverDraft(restored,{online:true,onPending,send:async nonce=>(await post(nonce)).json()});
+    const retry=await deliverDraft(editDraft(restored,restored.text,restored.recipient),{online:true,onPending,send:async nonce=>(await post(nonce)).json()});
     assert.equal(retry.nonce,lost.nonce);
     assert.equal(retry.result.messages.length,1);
     assert.equal(retry.result.messages[0].receipt,lost.nonce);
   }finally{sqlite.close()}
 });
 
+test('a lost retry response stays confirmed when its receipt is outside the returned history',async()=>{
+  const delivered=await deliverDraft({text:'Mensagem antiga',nonce:'old-receipt-123',attemptedAt:1},{
+    online:true,confirmResend:()=>true,onPending(){},
+    send:async()=>({sendReceipt:'old-receipt-123',messages:[{receipt:'newer-message'}]})
+  });
+  assert.equal(delivered.failed,undefined);
+  assert.equal(delivered.nonce,'old-receipt-123');
+  assert.equal(delivered.result.sendReceipt,'old-receipt-123');
+  assert.equal(delivered.result.messages[0].receipt,'newer-message');
+});
+
+test('selecting the same recipient again keeps the uncertain send and its original timestamp',()=>{
+  const previous={text:'Oi',recipient:{id:'first',nickname:'Ana'},nonce:'pending-receipt',attemptedAt:17,sendError:'Envio sem confirmação'};
+  const same=editDraft(previous,'Oi',{id:'first',nickname:'Ana',label:'Ana · a001'});
+  assert.equal(same.nonce,previous.nonce);
+  assert.equal(same.attemptedAt,17);
+  assert.equal(same.sendError,previous.sendError);
+  assert.equal(editDraft(same,'Oi',{id:'second',nickname:'Ana'}).nonce,undefined);
+  assert.equal(editDraft(same,'Outro texto',same.recipient).nonce,undefined);
+});
+
 test('timeout, unavailable service, invalid reply and explicit rejection give distinct send feedback',async()=>{
-  const submit=(send,nonce)=>deliverDraft({text:'Oi!',nonce},{online:true,onPending(){},send});
+  const submit=(send,nonce)=>deliverDraft({text:'Oi!',nonce,attemptedAt:Date.now()},{online:true,onPending(){},send});
   const fail=error=>async()=>{throw error};
   const timeout=await submit(fail(new DOMException('timeout','TimeoutError')));
   assert.match(timeout.failed.sendError,/demorou para responder.*confirmar o envio/);
   const unavailable=await submit(fail(Object.assign(new Error(),{status:503})));
   assert.match(unavailable.failed.sendError,/serviço está indisponível.*pode ter chegado/);
   assert.ok((await submit(async()=>({}))).failed.nonce);
+  assert.ok((await submit(async()=>({messages:[],sendReceipt:'outro-envio'}))).failed.nonce);
   const rejection=fail(Object.assign(new Error('Essa pessoa saiu da sala.'),{status:422}));
   const refused=await submit(rejection);
   assert.match(refused.failed.sendError,/Mensagem não enviada.*saiu da sala/);
@@ -93,6 +169,50 @@ test('timeout, unavailable service, invalid reply and explicit rejection give di
   const retry=await submit(rejection,timeout.nonce);
   assert.match(retry.failed.sendError,/primeiro envio continua sem confirmação/);
   assert.equal(retry.failed.nonce,timeout.nonce);
+});
+
+test('uncertain retries require confirmation after two hours or when their age is unknown',async t=>{
+  const start=Date.now(), limit=2*60*60*1000;
+  let now=start;
+  t.mock.method(Date,'now',()=>now);
+  const {sqlite,db}=chatDatabase();
+  try{
+    const guest=await issuedToken(db);
+    const send=async nonce=>{
+      const response=await api(new Request('http://localhost/api/rooms/livre',{
+        method:'POST',headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},
+        body:JSON.stringify({action:'send',body:'Uma vez',nickname:'Rui',nonce})
+      }),db);
+      assert.equal(response.status,200);
+      return response.json();
+    };
+    const loseResponse=async nonce=>{await send(nonce);throw new Error('resposta perdida')};
+    const first=await deliverDraft({text:'Uma vez'},{online:true,onPending(){},send:loseResponse});
+    now=start+limit-1;
+    const retry=await deliverDraft(first.failed,{online:true,onPending(){},send:loseResponse,confirmResend:assert.fail});
+    assert.equal(retry.failed.attemptedAt,start);
+    assert.equal(retry.nonce,first.nonce);
+    now++;
+    const count=()=>sqlite.prepare('SELECT COUNT(*) AS n FROM messages').get().n;
+    assert.equal(count(),1); // Expired but still physically present between sweeps.
+    for(const attemptedAt of [start,undefined,now+1]){
+      let prompts=0;
+      const cancelled=await deliverDraft({...retry.failed,attemptedAt},{
+        online:true,onPending:assert.fail,send:assert.fail,confirmResend:()=>{prompts++;return false}
+      });
+      assert.equal(cancelled.cancelled,true);
+      assert.equal(prompts,1);
+    }
+    const confirmed=await deliverDraft(retry.failed,{
+      online:true,onPending:a=>assert.equal(a.attemptedAt,now),send,confirmResend:()=>true
+    });
+    assert.equal(confirmed.nonce,first.nonce);
+    assert.equal(confirmed.result.sendReceipt,first.nonce);
+    assert.equal(confirmed.result.messages.length,1);
+    assert.equal(confirmed.result.messages[0].sent,now);
+    await purgeExpiredMessages(db);
+    assert.equal(count(),1);
+  }finally{sqlite.close()}
 });
 
 function chatDatabase(){
@@ -441,6 +561,40 @@ test('public mentions reach the room and highlight only the chosen participant',
     await call(target,'Ana Maria',{},'cafe');
     assert.equal((await call(sender,'Rui',{...send,nonce:crypto.randomUUID()},'cafe')).status,422);
     assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM messages').get().n,1);
+  }finally{sqlite.close()}
+});
+
+test('directed messages keep each recipient’s chosen color after they leave or change it',async()=>{
+  const {sqlite,db}=chatDatabase();
+  try{
+    const [sender,first,second]=await Promise.all(Array.from({length:3},()=>issuedToken(db)));
+    const visit=async(token,extra={})=>{
+      const response=await api(new Request('http://localhost/api/rooms/livre',{
+        method:'POST',headers:{Cookie:'terraco='+token,'Content-Type':'application/json'},
+        body:JSON.stringify({nickname:'Ana',action:'poll',...extra})
+      }),db);
+      assert.equal(response.status,200);
+      return response.json();
+    };
+    const green=(await visit(first,{color:'verde'})).participants.find(p=>p.mine);
+    const purple=(await visit(second,{color:'roxo'})).participants.find(p=>p.mine);
+    const reentry=await visit(first,{color:'rosa',confirmColor:true});
+    assert.equal(reentry.participants.find(p=>p.mine).color,'rosa');
+    const heartbeat=await visit(first,{color:'verde'});
+    assert.equal(heartbeat.participants.find(p=>p.mine).color,'rosa');
+    await visit(first,{color:'verde',confirmColor:true});
+    const roster=await visit(sender,{color:'desconhecida'});
+    assert.equal(roster.participants.find(p=>p.mine).color,'azul');
+    for(const person of [green,purple]){
+      await visit(sender,{action:'send',recipient:person.id,recipientColor:'rosa',body:'Olá!',nonce:crypto.randomUUID()});
+    }
+    await visit(first,{action:'leave'});
+    const rejoined=await visit(first,{color:'rosa'});
+    assert.equal(rejoined.participants.find(p=>p.mine).color,'rosa');
+    for(const token of [sender,first,second]){
+      const history=await visit(token);
+      assert.deepEqual(history.messages.map(m=>m.recipientColor),['verde','roxo']);
+    }
   }finally{sqlite.close()}
 });
 

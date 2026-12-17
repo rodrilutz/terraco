@@ -67,9 +67,12 @@
 <p>A roda aparece no saguão e se encerra após 30 minutos vazia.</p>
 <label for="topic">Que papo você quer começar?</label><input id="topic" maxlength="60" required autofocus>
 <label for="hostName">Seu apelido</label><input id="hostName" minlength="2" maxlength="24" required autocomplete="nickname">
+<fieldset class="color-picker"><legend>Cor do apelido</legend><div class="color-options"></div></fieldset>
 <p id="createStatus" role="status"></p>
 <button class="primary" id="createSubmit">Criar e entrar</button></form></dialog>
 <dialog id="shareDialog" aria-labelledby="shareTitle"><button type="button" data-close class="close" aria-label="Fechar">×</button>
 <h2 id="shareTitle">Chamar pra roda</h2><label for="inviteText">Convite para seus amigos</label><textarea id="inviteText" rows="4" readonly></textarea>
 <button type="button" id="copyInvite" class="primary">Copiar convite</button><p id="copyStatus" role="status"></p></dialog>
-<dialog id="nickname" aria-labelledby="nickTitle" aria-describedby="nickHelp"><form id="nickForm"><button type="button" id="cancel" class="close" aria-label="Fechar">×</button><h2 id="nickTitle">Como quer aparecer?</h2><p id="nickHelp">Esse apelido acompanha suas mensagens nas salas.</p><label for="alias">Seu apelido</label><input autofocus required minlength="2" maxlength="24" id="alias" autocomplete="nickname"><button class="primary" id="confirm">Salvar apelido</button></form></dialog><div class="sr" role="status" id="announcement"></div></body></html>
+<dialog id="nickname" aria-labelledby="nickTitle" aria-describedby="nickHelp"><form id="nickForm"><button type="button" id="cancel" class="close" aria-label="Fechar">×</button><h2 id="nickTitle">Como quer aparecer?</h2><p id="nickHelp">Esse apelido acompanha suas mensagens nas salas.</p><label for="alias">Seu apelido</label><input autofocus required minlength="2" maxlength="24" id="alias" autocomplete="nickname">
+<fieldset class="color-picker"><legend>Cor do apelido</legend><div class="color-options"></div></fieldset>
+<button class="primary" id="confirm">Salvar apelido</button></form></dialog><div class="sr" role="status" id="announcement"></div></body></html>

@@ -1,5 +1,6 @@
 import {rooms} from './rooms.js';
-import {deliverDraft,renderSendControls} from './message-delivery.js';
+import {nicknameColors,nicknameColor,applyNicknameColor} from './colors.js';
+import {deliverDraft,editDraft,renderSendControls} from './message-delivery.js';
 import {requestJson} from './room-api.js';
 import {initModeration} from './moderation.js';
 import {initParticipants} from './participants.js';
@@ -21,6 +22,24 @@ hero($('heroArt'));
 function read(key,fallback){try{return JSON.parse(localStorage.getItem('terraco.'+key))??fallback}catch{return fallback}}
 function save(key,value){try{localStorage.setItem('terraco.'+key,JSON.stringify(value))}catch{/* Preferences still work for this visit. */}}
 let alias=read('alias',''), favorites=new Set(read('favorites',[])), group='Todas', counts=null, active=null, epoch=0, lastId=0, pending=null;
+let preferredColor=nicknameColor(read('color','azul'));
+for(const group of document.querySelectorAll('.color-options')){
+  for(const [key,{label}] of nicknameColors){
+    const choice=document.createElement('label');
+    const radio=document.createElement('input');
+    radio.type='radio';radio.name='nicknameColor';radio.value=key;
+    const bubble=document.createElement('span');
+    bubble.className='color-bubble';
+    bubble.setAttribute('aria-hidden','true');
+    applyNicknameColor(choice,key);
+    choice.append(radio,bubble,document.createTextNode(label));
+    group.append(choice);
+  }
+}
+function saveAppearance(name,color){
+  alias=name;preferredColor=nicknameColor(color);
+  save('alias',alias);save('color',preferredColor);updateProfile();
+}
 let rodas=[], routeVersion=0, recentCounts={}, lastEvent=null;
 let roomCapacity=null;
 let featuredIds=[], recurring=false, browseAll=false, directoryReady=false;
@@ -30,7 +49,7 @@ const sending=new Set();
 let roomDrafts={};
 try{roomDrafts=JSON.parse(sessionStorage.getItem('terraco.drafts')) || {}}catch{}
 function saveDraft(roomId, draft){
-  if(draft.text || draft.nonce || draft.recipient)roomDrafts[roomId]=draft;
+  if(draft.text || draft.nonce || draft.recipient || draft.literalMentions?.length)roomDrafts[roomId]=draft;
   else delete roomDrafts[roomId];
   try{sessionStorage.setItem('terraco.drafts',JSON.stringify(roomDrafts))}catch{}
 }
@@ -39,6 +58,7 @@ function confirmDraft(roomId,nonce){
   if(!nonce || draft?.nonce!==nonce)return;
   saveDraft(roomId,{text:'',recipient:draft.recipient});
   if(active?.id===roomId){
+    participants.clearDraftMentions();
     $('draft').value='';
     updateComposer();
   }
@@ -224,13 +244,14 @@ function updateProfile(){
 function editName(room=null){
   if(active)return;
   pending=room;
+  $('nickForm').elements.nicknameColor.value=preferredColor;
   $('nickHelp').textContent=(room?.host?'Roda criada por '+room.host+'. ':'')+'Esse apelido acompanha suas mensagens nas salas.';
   $('nickTitle').textContent=room?'Entre em '+room.name:'Como quer aparecer?';$('alias').value=alias;$('confirm').textContent=room?'Entrar na sala':'Salvar apelido';$('nickname').showModal()}
 $('profile').onclick=()=>editName();$('cancel').onclick=()=>$('nickname').close();
   $('nickname').onclose=()=>{if(pending && !$('nickname').open){pending=null;location.hash=directoryPage}};
 $('alias').oninput=()=>$('alias').setCustomValidity('');
 $('nickForm').onsubmit=e=>{e.preventDefault();if(active)return;const name=$('alias').value.trim();if(name.length<2){$('alias').setCustomValidity('Use pelo menos dois caracteres.');$('alias').reportValidity();return}
-  alias=name;save('alias',alias);updateProfile();const next=pending;pending=null;$('nickname').close();if(next)openRoom(next);
+  saveAppearance(name,$('nickForm').elements.nicknameColor.value);const next=pending;pending=null;$('nickname').close();if(next)openRoom(next);
 };
 async function post(room,body,options={}){
   return requestJson('/api/rooms/'+room.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),...options});
@@ -268,6 +289,10 @@ function renderMessages(result){
     }else{
       const address=m.recipientName?' para '+m.recipientName+(m.forMe?' (você)':''):'';
       if(m.forMe)item.classList.add('addressed');
+      if(m.recipientName && m.recipientColor){
+        item.classList.add('directed');
+        applyNicknameColor(item,m.recipientColor);
+      }
       const label=elem('small',m.nickname+(m.mine?' (você)':'')+address+' · '+time);
       if(m.mine)item.append(label);
       else {
@@ -297,9 +322,16 @@ function renderPresence(result){
   setText($('arrival'),recent.length?'Por aqui há pouco: '+recent.join(', ')+'.':'');
 }
 let pollingEpoch=-1;
+let confirmEntryColor=false;
 async function poll(){
   if(!active||pollingEpoch===epoch)return;const id=epoch;pollingEpoch=id;
-  try{const result=await post(active,{action:'poll',nickname:alias,after:lastId,afterEvent:lastEvent});if(id===epoch){renderMessages(result);renderPresence(result);$('messages').setAttribute('aria-live','polite')}}
+  try{
+    const result=await post(active,{action:'poll',nickname:alias,color:preferredColor,confirmColor:confirmEntryColor,after:lastId,afterEvent:lastEvent});
+    if(id===epoch){
+      confirmEntryColor=false;
+      renderMessages(result);renderPresence(result);$('messages').setAttribute('aria-live','polite');
+    }
+  }
   catch(error){
     const notice=id===epoch && roomDrafts[active?.id]?.nonce
       ? 'Envio sem confirmação. '+error.message : error.message;
@@ -311,6 +343,7 @@ async function poll(){
 }
 function openRoom(room){
   historySince=0;
+  confirmEntryColor=true;
   active=room;epoch++;lastId=0;seen.clear();lastEvent=null;$('arrival').textContent='';$('messages').setAttribute('aria-live','off');$('messages').replaceChildren();$('status').textContent='Conectando…';
   updateProfile();
   removedMessages.clear();
@@ -320,15 +353,24 @@ function openRoom(room){
   $('reportStatus').textContent=$('report').disabled?'Denúncia registrada.':'';
   $('chatTitle').textContent=room.name;$('chatDesc').textContent=room.description;$('chatArt').replaceChildren(tile(room));participants.reset();
   $('emojiPicker').open=false;
-  $('draft').value=roomDrafts[room.id]?.text || '';updateComposer();
+  $('draft').value=roomDrafts[room.id]?.text || '';
+  participants.restoreMentions(roomDrafts[room.id]?.literalMentions);
+  updateComposer();
   $('lobby').hidden=true;$('roomView').hidden=false;document.title=room.name+' · Terraço';$('main').focus();poll();
 }
 const draftField=$('draft');
 const participants=initParticipants(recipient=>{
   if(!active || draftField.readOnly)return;
-  saveDraft(active.id,{text:draftField.value,recipient});
-  updateComposer();
+  storeEditedDraft(recipient);
+},literalMentions=>{
+  if(active)saveDraft(active.id,{...roomDrafts[active.id],text:draftField.value,literalMentions});
 });
+function storeEditedDraft(recipient){
+  const draft=editDraft(roomDrafts[active.id],draftField.value,recipient);
+  const literalMentions=participants.syncMentions();
+  saveDraft(active.id,{...draft,literalMentions});
+  updateComposer();
+}
 for(const [symbol,label] of [
   ['😂','Rindo às lágrimas'],['❤️','Coração vermelho'],['🤣','Rolando de rir'],
   ['👍','Joinha'],['😭','Aos prantos'],['🙏','Mãos juntas'],['😘','Mandando um beijo'],
@@ -376,34 +418,28 @@ function updateComposer(){
   renderSendControls(draftField,button,$('sendStatus'),roomDrafts[active.id],busy);
 }
 $('draft').oninput=()=>{
-  if(!active)return;
-  const previous=roomDrafts[active.id];
-  const text=$('draft').value;
-  const nonce=previous?.text.trim()===text.trim()?previous.nonce:null;
-  saveDraft(active.id,{text,nonce,recipient:previous?.recipient});
-  updateComposer();
+  if(active)storeEditedDraft(roomDrafts[active.id]?.recipient);
 };
 $('composer').onsubmit=async event=>{
   event.preventDefault();
-  if(participants.hasUnmatchedMention()){
-    $('keepMentionText').focus();
-    return;
-  }
+  if(participants.requestMentionChoice())return;
   const room=active, roomEpoch=epoch, text=$('draft').value, body=text.trim();
   if(!room || !body || sending.has(room.id))return;
   const previous=roomDrafts[room.id];
   const recipient=previous?.recipient;
-  const draft={text,recipient,nonce:previous?.text.trim()===body?previous.nonce:null};
+  const draft=editDraft(previous,text,recipient);
   try{
-    const {nonce,result,failed,status}=await deliverDraft(draft,{
+    const {nonce,result,failed,status,cancelled}=await deliverDraft(draft,{
       online:navigator.onLine!==false,
+      confirmResend:()=>window.confirm('A mensagem pode já ter sido publicada. O histórico da sala dura duas horas. Quer publicar a mensagem novamente?'),
       onPending(attempt){
         saveDraft(room.id,attempt);
         sending.add(room.id);
         updateComposer();
       },
-      send:nonce=>post(room,{action:'send',nickname:alias,body,nonce,recipient:recipient?.id,after:lastId,afterEvent:lastEvent})
+      send:nonce=>post(room,{action:'send',nickname:alias,color:preferredColor,body,nonce,recipient:recipient?.id,after:lastId,afterEvent:lastEvent})
     });
+    if(cancelled)return;
     if(failed){
       // A poll can confirm delivery before the original request times out.
       if(nonce && roomDrafts[room.id]?.nonce!==nonce)return;
@@ -617,12 +653,14 @@ $('newRoda').onclick=()=>{
   remainingIdeas.splice(remainingIdeas.indexOf(idea),1);
   field.placeholder=idea;
   $('createForm').reset();$('hostName').value=alias;$('createStatus').textContent='';
+  $('createForm').elements.nicknameColor.value=preferredColor;
   $('hostName').readOnly=Boolean(active);
   $('createDialog').showModal();
 };
 $('createForm').onsubmit=async event=>{
   event.preventDefault();
   const name=$('topic').value.trim(), nickname=$('hostName').value.trim();
+  const color=$('createForm').elements.nicknameColor.value;
   if(!name || nickname.length<2){$('createStatus').textContent='Escreva o assunto e um apelido de pelo menos dois caracteres.';return}
   $('createSubmit').disabled=true;
   try{
@@ -633,7 +671,7 @@ $('createForm').onsubmit=async event=>{
     directoryKey='';
     renderOwnedRooms();
     if(!$('createDialog').open)return;
-    alias=nickname;save('alias',alias);updateProfile();
+    saveAppearance(nickname,color);
     $('createDialog').close();
     history.pushState(null,'','#sala/'+result.id);
     await route(room);
