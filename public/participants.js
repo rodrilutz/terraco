@@ -34,7 +34,7 @@ export function initParticipants(chooseRecipient){
   function suggest(){
     const caret=field.selectionStart;
     const match=field.value.slice(0,caret).match(/(?:^|\s)@([^@\n]*)$/u);
-    if(field.readOnly || document.activeElement!==field || caret!==field.selectionEnd || !match){close();return}
+    if(field.readOnly || (document.activeElement!==field && popup.hidden) || caret!==field.selectionEnd || !match){close();return}
     token={start:caret-match[1].length-1,end:caret};
     const query=normalize(match[1]);
     matches=people.filter(p=>!p.mine && normalize(p.nickname).includes(query));
@@ -51,13 +51,19 @@ export function initParticipants(chooseRecipient){
   }
   field.addEventListener('input',suggest);
   field.addEventListener('click',suggest);
-  field.addEventListener('blur',close);
+  function hasUnmatchedMention(){return !popup.hidden && !matches.length}
+  field.addEventListener('blur',()=>{if(!hasUnmatchedMention())close()});
+  byId('keepMentionText').onclick=()=>{close();field.focus()};
   field.addEventListener('keyup',e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key))suggest()});
   field.addEventListener('keydown',e=>{
     if(popup.hidden || e.isComposing)return;
     if(e.key==='Escape'){e.preventDefault();close();return}
+    if(e.key==='Enter'){
+      e.preventDefault();
+      if(matches.length)select(matches[selected],token);
+      return;
+    }
     if(!matches.length)return;
-    if(e.key==='Enter'){e.preventDefault();select(matches[selected],token);return}
     if(e.key==='ArrowDown' || e.key==='ArrowUp'){
       e.preventDefault();
       selected=(selected+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length;
@@ -97,7 +103,7 @@ export function initParticipants(chooseRecipient){
     toggle.querySelector('span').textContent='Participantes ('+people.length+')';
     if(!popup.hidden)suggest();
   }
-  return {update,close,reset(){
+  return {update,close,hasUnmatchedMention,reset(){
     close();update([]);panel.classList.remove('expanded');toggle.setAttribute('aria-expanded','false');
   }};
 }

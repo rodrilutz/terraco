@@ -1,5 +1,13 @@
 # Revisão do Terraço
 
+## 16 de dezembro de 2026 — emojis e menções
+
+A lista de emojis começa recolhida. Escolher um emoji insere o símbolo no cursor, fecha a lista e devolve o foco ao campo. Enquanto a busca por um apelido mostra “Ninguém encontrado”, Enter e o botão Enviar preservam o rascunho. “Usar como texto” permite continuar com o trecho digitado e o destinatário indicado na tela.
+
+No Chrome para Windows, com uma sala simulada, o campo e o botão Enviar ficaram na mesma linha nas larguras de 320, 390 e 844 px CSS. O ensaio confirmou a inserção do emoji no meio do texto e o bloqueio de envio com e sem destinatário anterior. Depois de escolher “Usar como texto”, o envio explícito manteve o texto e o destinatário esperados.
+
+Falta repetir no Safari do iPhone e no Chrome do Android com o teclado virtual aberto, em retrato e paisagem e com texto ampliado. Também falta conferir os anúncios e o retorno do foco com VoiceOver e TalkBack.
+
 ## Auditoria de UX/UI para iPhone e Android
 
 O primeiro ajuste recomendado é dar prioridade à escrita com o teclado aberto. Em seguida, convém tratar a tentativa de mencionar uma pessoa quando a busca não encontra ninguém. Essa combinação afeta o fluxo principal de uma sala movimentada.

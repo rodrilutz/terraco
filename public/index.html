@@ -25,13 +25,13 @@
 <button type="button" id="allRooms" hidden>Ver todas as salas<i data-icon="arrow"></i></button>
 </section></section>
 <section id="roomView" hidden><a href="#salas" class="back">‹ Voltar às salas</a><div class="chat-shell"><div class="chat-head"><div id="chatArt"></div><div><h1 id="chatTitle"></h1><p id="chatDesc"></p></div><button id="peopleBtn" aria-expanded="false" aria-controls="people"><i data-icon="users"></i><span>Na sala</span></button></div><div class="room-layout"><div class="conversation"><div class="room-actions"><button type="button" id="invite">Chamar pra roda</button><button type="button" id="mutedPeople" hidden>Silenciados</button><button type="button" id="report" hidden>Denunciar convite</button><span id="reportStatus" role="status"></span></div><p id="arrival" role="status"></p><div id="messages" role="log" aria-label="Mensagens da sala" aria-live="polite"></div><p id="status" role="status"></p><p id="moderationStatus" role="status"></p>
-<div id="emojiChoices" role="group" aria-label="Adicionar emoji à mensagem"></div>
+<details id="emojiPicker"><summary>Emojis</summary><div id="emojiChoices" role="group" aria-label="Adicionar emoji à mensagem"></div></details>
 <div id="recipientBar" hidden><span id="recipientLabel"></span><button id="clearRecipient" type="button" aria-label="Remover destinatário">×</button></div>
 <p id="sendStatus" role="status" aria-atomic="true"></p>
 <form id="composer">
   <label class="sr" for="draft">Sua mensagem</label>
   <div class="draft-wrap"><input id="draft" maxlength="600" placeholder="Mensagem ou @ para mencionar" required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="mentions">
-  <div class="mention-popup" id="mentionPopup" hidden><div id="mentions" role="listbox" aria-label="Mencionar participante"></div><p id="mentionEmpty" role="status" hidden>Ninguém encontrado.</p></div></div>
+  <div class="mention-popup" id="mentionPopup" hidden><div id="mentions" role="listbox" aria-label="Mencionar participante"></div><div id="mentionEmpty" hidden><p role="status">Ninguém encontrado.</p><button id="keepMentionText" type="button">Usar como texto</button></div></div></div>
   <button type="submit">Enviar</button>
 </form></div>
 <aside id="people" aria-labelledby="peopleTitle"><h2 id="peopleTitle">Participantes <span id="peopleCount"></span></h2><ul id="peopleList"></ul></aside>

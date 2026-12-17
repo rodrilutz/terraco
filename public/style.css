@@ -63,7 +63,9 @@
 #mentions [role=option],#mentionEmpty { padding:.5rem .65rem; border-radius:5px; overflow-wrap:anywhere }
 #mentions [role=option] { cursor:pointer }
 #mentions [aria-selected=true],#mentions [role=option]:hover { color:#28317e; background:#ebedff }
-#mentionEmpty { margin:0; font-size:.9rem }
+#mentionEmpty { font-size:.9rem }
+#mentionEmpty p { margin:0 0 .25rem }
+#composer #keepMentionText { background:white; color:var(--blue); padding:.5rem; text-decoration:underline }
 #recipientBar { display:flex; align-items:center; gap:.5rem; padding:0 14px; font-size:.88rem; color:#37408f; overflow-wrap:anywhere }
 #clearRecipient { border:0; border-radius:50%; background:#eef0fe; width:32px; height:32px; flex:none }
 .message.addressed p { background:#fff1cb; border-left:3px solid #986319 }
@@ -108,9 +110,11 @@
   .directory-heading { grid-template-columns:minmax(0,1fr) auto; gap:.5rem }
   .directory-heading .search { grid-column:1 / -1 }
 }
+#emojiPicker { padding:0 14px; border-top:1px solid var(--line) }
+#emojiPicker summary { width:fit-content; padding:10px 4px; cursor:pointer; color:var(--blue); font-weight:600 }
+#emojiPicker summary:focus-visible { outline:3px solid #2459c8; outline-offset:-2px }
 #emojiChoices {
   display:grid; grid-template-columns:repeat(10, minmax(0, 44px)); justify-content:start;
-  padding:6px 14px 0; border-top:1px solid var(--line);
 }
 #emojiChoices button {
   display:grid; place-items:center; min-height:44px; padding:6px;
@@ -119,12 +123,10 @@
 #emojiChoices svg { width:28px; height:28px }
 #emojiChoices button:hover:not(:disabled), #emojiChoices button:focus-visible { background:#fff1da }
 #emojiChoices button:focus-visible { outline-offset:-2px }
-#composer { padding-top:6px; border-top:0 }
+#composer { padding-top:6px; border-top:0; flex-wrap:wrap }
+#composer .draft-wrap { flex:1 1 8rem }
 @media(max-width:520px){
   #emojiChoices { grid-template-columns:repeat(5, minmax(44px, 1fr)) }
-}
-@media(max-width:380px){
-  #composer { flex-direction:column }
 }
 @media(max-width:600px){
   .create-bar { align-items:stretch; flex-direction:column; gap:.85rem; padding:1rem; margin-bottom:1.5rem }

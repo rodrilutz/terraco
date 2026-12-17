@@ -319,6 +319,7 @@ function openRoom(room){
   $('report').disabled=reportedRooms.has(room.id);
   $('reportStatus').textContent=$('report').disabled?'Denúncia registrada.':'';
   $('chatTitle').textContent=room.name;$('chatDesc').textContent=room.description;$('chatArt').replaceChildren(tile(room));participants.reset();
+  $('emojiPicker').open=false;
   $('draft').value=roomDrafts[room.id]?.text || '';updateComposer();
   $('lobby').hidden=true;$('roomView').hidden=false;document.title=room.name+' · Terraço';$('main').focus();poll();
 }
@@ -355,6 +356,7 @@ for(const [symbol,label] of [
       return;
     }
     draftField.setRangeText(symbol,start,end,'end');
+    $('emojiPicker').open=false;
     draftField.dispatchEvent(new Event('input',{bubbles:true}));
   };
   $('emojiChoices').append(choice);
@@ -383,6 +385,10 @@ $('draft').oninput=()=>{
 };
 $('composer').onsubmit=async event=>{
   event.preventDefault();
+  if(participants.hasUnmatchedMention()){
+    $('keepMentionText').focus();
+    return;
+  }
   const room=active, roomEpoch=epoch, text=$('draft').value, body=text.trim();
   if(!room || !body || sending.has(room.id))return;
   const previous=roomDrafts[room.id];
