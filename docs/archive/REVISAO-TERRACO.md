@@ -1,5 +1,13 @@
 # Revisão do Terraço
 
+## 20 de dezembro de 2026 — segurança de rede, presença, moderação de rodas e saguão 3 × 3
+
+- **Saguão inicial `3 × 3`:** a vitrine inicial exibe até nove salas disponíveis, priorizando até três “Salas em alta” (quando há movimento recorrente) e preenchendo as demais vagas em ordem decrescente de participantes ativos.
+- **Proteção da API e IPv6 `/64`:** endereços IPv6 passam a ser agrupados por prefixo `/64` (aceitando também sufixo de interface `%zona` em LAN) tanto na cota de cinco rodas quanto nos limites de frequência por rede, com teto de 60 novas sessões e 600 consultas de presença/leitura por minuto, verificação `Sec-Fetch-Site` e cabeçalhos `Content-Security-Policy`, `X-Content-Type-Options: nosniff` e `Referrer-Policy: no-referrer`. No servidor local, pedidos acima de 8 KiB drenam o fluxo antes do fechamento para entregar HTTP 413 sem `ECONNRESET`.
+- **Banco, abas e moderação de rodas:** a migração `0011_presence_and_moderation.sql` indexa `presence(room, seen)` e adiciona `room_reviews` e `room_moderation_queue`. A limpeza periódica remove presenças inativas de salas fixas após dois minutos sem duplicar saídas. O cliente coordena abas na mesma sala ou em salas distintas (`BroadcastChannel` + `heartbeat` na API), libera a vaga em `pagehide`, restaura a rota ao voltar do *bfcache* (`pageshow`), aplica *backoff* respeitando `Retry-After` e reconcilia criação de roda quando a resposta inicial se perde. O CLI `scripts/moderar.mjs` agora lista e arquiva/encerra rodas denunciadas.
+
+Na pasta do projeto, a suíte automatizada (`npm test`) e o empacotamento (`npm run build`) concluíram sem falhas.
+
 ## 16 de dezembro de 2026 — emojis e menções
 
 A lista de emojis começa recolhida. Escolher um emoji insere o símbolo no cursor, fecha a lista e devolve o foco ao campo. Enquanto a busca por um apelido mostra “Ninguém encontrado”, Enter e o botão Enviar preservam o rascunho. “Usar como texto” permite continuar com o trecho digitado e o destinatário indicado na tela.

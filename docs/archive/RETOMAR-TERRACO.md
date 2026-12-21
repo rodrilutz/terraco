@@ -16,28 +16,32 @@ Cada sala fixa ou roda comporta 30 visitantes ativos. Os cartões mostram a ocup
 
 ## Estado atual
 
-### Moderação das mensagens
+### Moderação das mensagens e das rodas
 
-Em salas fixas e rodas, o menu ⋯ de uma mensagem recebida permite silenciar o participante naquele navegador e naquela sala ou denunciar a mensagem por assédio ou ofensa, spam ou outro motivo. “Silenciados” permite voltar a ouvir a pessoa. A denúncia entra em uma fila privada, agrupada por mensagem. Cada visitante conta uma vez por mensagem.
+Em salas fixas e rodas, o menu ⋯ de uma mensagem recebida permite silenciar o participante naquele navegador e naquela sala ou denunciar a mensagem por assédio ou ofensa, spam ou outro motivo. “Silenciados” permite voltar a ouvir a pessoa. Em rodas, “Denunciar convite” registra denúncias sobre o tema/nome da roda. As denúncias entram em filas privadas agrupadas por mensagem (`moderation_queue`) e por roda (`room_moderation_queue`), onde cada visitante conta uma vez.
 
-Durante o piloto, a pessoa designada pela equipe para moderar precisa ter acesso ao banco e acompanhar a fila enquanto o chat estiver aberto. O texto original fica disponível para revisão até duas horas após o envio, inclusive para a moderação. Depois restam o identificador da mensagem, a sala, os motivos e os registros da denúncia e da decisão.
+Durante o piloto, a pessoa designada pela equipe para moderar precisa ter acesso ao banco e acompanhar a fila enquanto o chat estiver aberto. O texto original das mensagens fica disponível para revisão até duas horas após o envio, inclusive para a moderação. Os registros administrativos de denúncia e revisão são mantidos por até 30 dias.
 
-Na raiz do repositório, use `node scripts/moderar.mjs listar` para consultar as denúncias de mensagens do servidor local. Use `node scripts/moderar.mjs arquivar ID` para encerrar a revisão ou `node scripts/moderar.mjs remover ID` para retirar a mensagem da conversa. A remoção alcança as salas abertas na próxima atualização. Na hospedagem D1, a equipe com acesso ao banco pode consultar a mesma fila com `SELECT * FROM moderation_queue ORDER BY first_report` e registrar a decisão no console privado do banco:
+Na raiz do repositório, use `node scripts/moderar.mjs listar` para consultar denúncias pendentes de mensagens e de rodas do servidor local. Para mensagens, use `node scripts/moderar.mjs arquivar ID` ou `node scripts/moderar.mjs remover ID`. Para rodas, use `node scripts/moderar.mjs arquivar roda-UUID` para arquivar a denúncia ou `node scripts/moderar.mjs encerrar roda-UUID` para encerrar imediatamente a roda e apagar seu histórico. Na hospedagem D1, a equipe com acesso ao banco pode consultar `SELECT * FROM moderation_queue ORDER BY first_report` e `SELECT * FROM room_moderation_queue ORDER BY first_report`, registrando decisões no console privado do banco:
 
 ```sql
--- Substitua 123 pelo ID revisado e escolha 'arquivar' ou 'remover'.
+-- Mensagem: substitua 123 pelo ID revisado e escolha 'arquivar' ou 'remover'.
 INSERT INTO message_reviews(message_id,decision,reviewed)
 SELECT message_id,'arquivar',CAST(unixepoch('subsec') * 1000 AS INTEGER)
 FROM moderation_queue WHERE message_id=123;
+
+-- Roda: substitua 'roda-...' pelo ID da roda e escolha 'arquivar' ou 'encerrar'.
+INSERT INTO room_reviews(room,decision,reviewed)
+VALUES ('roda-00000000-0000-4000-8000-000000000000','encerrar',CAST(unixepoch('subsec') * 1000 AS INTEGER));
 ```
 
 ### Saguão e histórico
 
-O saguão destaca até três salas com presença ativa, vaga livre e movimento em dois ou mais dos últimos sete dias, desde que tenham recebido mensagens nesse período. A ordem considera dias com atividade, entradas e mensagens. Quando ainda falta histórico, “Com gente agora” mostra as salas disponíveis com pelo menos duas pessoas. Na ausência de destaques, “Explore as salas” oferece até três opções do catálogo. A busca e o botão “Ver todas as salas” dão acesso à lista completa.
+A tela inicial do saguão exibe uma grade `3 × 3` (até nove salas com vaga). Quando há histórico recorrente (presença ativa, vaga livre e movimento com mensagens em dois ou mais dos últimos sete dias), até três “Salas em alta” aparecem nas primeiras posições, seguidas pelas demais salas disponíveis em ordem decrescente de participantes online. Sem histórico recorrente, as nove posições seguem diretamente a ordem decrescente de participantes ativos. A busca, os filtros por categoria e o botão “Ver todas as salas” dão acesso ao catálogo completo de salas disponíveis.
 
-Cada mensagem de sala fixa ou roda expira duas horas após o envio. O histórico usa esse corte em toda leitura. O servidor local apaga as linhas vencidas ao iniciar e a cada minuto. O Worker inclui um manipulador de evento agendado para a mesma limpeza. Na hospedagem, configurar um gatilho cron `* * * * *` para que a exclusão física também ocorra quando o site estiver ocioso. O acesso às salas também aciona a limpeza. Os destaques usam totais diários de atividade sem texto das mensagens.
+Cada mensagem de sala fixa ou roda expira duas horas após o envio. O histórico usa esse corte em toda leitura. O servidor local apaga as linhas vencidas (mensagens, eventos, presenças inativas há mais de dois minutos, rodas expiradas, janelas de limite de taxa e metadados de denúncia com mais de 30 dias) ao iniciar e a cada minuto. O Worker inclui um manipulador de evento agendado para a mesma limpeza. Na hospedagem, configurar um gatilho cron `* * * * *` para que a exclusão física também ocorra quando o site estiver ocioso. O acesso às salas também aciona a limpeza. Os destaques usam totais diários de atividade sem texto das mensagens.
 
-- Aplicação implementada na raiz do repositório, com saguão, seis salas, apelidos, favoritos, contagem de participantes e mensagens compartilhadas.
+- Aplicação implementada na raiz do repositório, com saguão `3 × 3`, treze salas fixas, rodas criadas por visitantes, apelidos com escolha de cor, menções públicas (`@`), favoritos, moderação e mensagens compartilhadas.
 - Código enviado ao GitHub em [rodrilutz/terraco](https://github.com/rodrilutz/terraco), branch `main`, commit `c00ae958f941bc9e3c037d4ab70c9e04b6f67c54`.
 - Site publicado no Sites em [terraco-bate-papo-br.beadedskylark8.chatgpt.site](https://terraco-bate-papo-br.beadedskylark8.chatgpt.site).
 - A publicação consta como concluída e o acesso do Site está configurado como público. No navegador, porém, o domínio redireciona para uma tela “Entre para acessar” com “Continuar com o ChatGPT”. Assim, visitantes precisam de login, o que não atende ao objetivo.
@@ -47,9 +51,9 @@ Cada mensagem de sala fixa ou roda expira duas horas após o envio. O histórico
 
 ### O que já funciona
 
-O servidor limita a criação a cinco rodas abertas por visitante e também por IP de origem. As pessoas que saem pelo mesmo IP compartilham essa cota. O cookie identifica quais rodas aparecem em “Minhas rodas”. O banco guarda na roda uma assinatura do IP feita com uma chave persistente. O servidor Node usa o endereço da conexão TCP e o Worker lê o IP fornecido pela Cloudflare. Ao mudar a hospedagem, o adaptador deve obter o endereço de uma origem confiável. Sem esse dado, a criação fica indisponível. Rodas anteriores a essa mudança continuam contando para o criador até expirarem.
+O servidor valida cookies de sessão assinados com HMAC-SHA256 (validade de 30 dias) e aplica limites atômicos por visitante e por rede (IPv4 ou prefixo IPv6 `/64`, com suporte a sufixos de zona IPv6 em LAN), limitando a criação a cinco rodas abertas por visitante e por sub-rede. O cookie identifica quais rodas aparecem em “Minhas rodas”. O banco guarda na roda uma assinatura da rede feita com uma chave persistente. O servidor Node usa o endereço da conexão TCP e o Worker lê o IP fornecido pela Cloudflare (`CF-Connecting-IP`). Ao mudar a hospedagem, o adaptador deve obter o endereço de uma origem confiável. Sem esse dado, a criação fica indisponível.
 
-Com a página visível, o navegador consulta a sala ou o saguão a cada quatro segundos. A sala sinaliza a interrupção quando a consulta falha. A atualização usa o último identificador recebido para buscar mensagens seguintes dentro da retenção de duas horas. Uma aba que acabou de voltar ao primeiro plano também consulta a sala.
+Com a página visível, o navegador consulta a sala ou o saguão a cada quatro segundos, com prazo máximo de 15 segundos por pedido, recuo exponencial (*backoff*) em falhas consecutivas e respeito ao cabeçalho `Retry-After` em respostas HTTP 429. Abas do mesmo navegador coordenam a presença ativa via `BroadcastChannel` e proteção de *heartbeat* na API (evitando disputa de sala e inflação de visitas), liberam a vaga imediatamente no `pagehide` e restauram a rota ao voltar do *bfcache* (`pageshow`). Na criação de roda, caso a resposta HTTP se perca após a gravação no banco, o formulário reconcilia com o diretório atualizado e abre a roda criada.
 
 O compositor guarda o rascunho por sala na sessão da aba. Cada envio tem um identificador. Se o servidor gravar a mensagem e a resposta se perder, a consulta seguinte pode confirmar a entrega. O botão “Tentar novamente” reutiliza o identificador para o mesmo envio pendente. A proteção depende da identidade do visitante e do registro ainda presente no banco. Fechar a aba, limpar os dados do navegador ou reenviar após o prazo de retenção exige tratamento distinto.
 

@@ -78,6 +78,20 @@
       "when": 1797465600000,
       "tag": "0010_nickname_colors",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797897600000,
+      "tag": "0011_presence_and_moderation",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797984000000,
+      "tag": "0012_explicit_leave_clock",
+      "breakpoints": true
     }
   ]
 }

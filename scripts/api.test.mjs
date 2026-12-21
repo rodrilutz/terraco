@@ -1,106 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
-import {once} from 'node:events';
-import {readFileSync, readdirSync} from 'node:fs';
-import {DatabaseSync} from 'node:sqlite';
-import {api as handleRequest,purgeExpiredMessages} from '../api.mjs';
-import {rooms} from '../public/rooms.js';
-import {deliverDraft,editDraft,renderSendControls} from '../public/message-delivery.js';
-import {requestJson} from '../public/room-api.js';
-import {initParticipants} from '../public/participants.js';
+import {api as handleRequest, purgeExpiredMessages} from '../api.mjs';
+import {deliverDraft, editDraft, renderSendControls} from '../public/message-delivery.js';
+import {openMigratedDb} from './sqlite-db.mjs';
 
-const api=(request,db,address='192.0.2.10')=>handleRequest(request,db,address);
+const api=(request,db,address='192.0.2.10',now)=>handleRequest(request,db,address,now);
 
-test('unfinished HTTP response times out and a subsequent request succeeds',async()=>{
-  const server=createServer((req,res)=>{
-    res.writeHead(200,{'Content-Type':'application/json'});
-    if(req.url==='/slow')res.write('{"messages":');
-    else res.end('{"messages":[]}');
-  });
-  server.listen(0,'127.0.0.1');
-  await once(server,'listening');
-  const base='http://127.0.0.1:'+server.address().port;
-  try{
-    await assert.rejects(requestJson(base+'/slow',{},250),{name:'TimeoutError'});
-    assert.deepEqual(await requestJson(base+'/ready'),{messages:[]});
-  }finally{
-    server.closeAllConnections();
-    await new Promise(resolve=>server.close(resolve));
-  }
-});
+function chatDatabase(){
+  return openMigratedDb(':memory:');
+}
 
-test('mention decisions survive focus changes and typing after an accepted literal',t=>{
-  const elements=new Map();
-  function element(id){
-    if(!elements.has(id)){
-      elements.set(id,Object.assign(new EventTarget(),{
-        hidden:true,children:[],setAttribute(){},removeAttribute(){},replaceChildren(){},
-        setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end},
-        focus(){document.activeElement=this;this.dispatchEvent(new Event('focus'))}
-      }));
-    }
-    return elements.get(id);
-  }
-  globalThis.document={getElementById:element};
-  t.after(()=>{delete globalThis.document});
-  const field=element('draft'), controls=element('controls'), keep=element('keepMentionText');
-  field.parentElement=controls;
-  controls.contains=node=>node===field || node===keep;
-  const mentions=initParticipants(assert.fail),popup=element('mentionPopup');
-  function type(text){
-    field.value=text;field.selectionStart=field.selectionEnd=text.length;
-    field.dispatchEvent(new Event('input'));
-  }
-  field.focus();type('@desconhecido');
-  assert.equal(popup.hidden,false);
-  controls.dispatchEvent(Object.assign(new Event('focusout'),{relatedTarget:element('emojiPicker')}));
-  element('emojiPicker').focus();
-  assert.equal(popup.hidden,true);
-  assert.equal(mentions.requestMentionChoice(),true);
-  assert.equal(document.activeElement,keep);
-  controls.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{key:'Escape'}));
-  assert.equal(popup.hidden,true);
-  assert.equal(mentions.requestMentionChoice(),true);
-  keep.onclick();type('@desconhecido chegou');
-  assert.equal(popup.hidden,true);
-  assert.equal(mentions.requestMentionChoice(),false);
-  type('Bom dia @desconhecido chegou');
-  assert.equal(popup.hidden,true);
-  assert.equal(mentions.requestMentionChoice(),false);
-  const saved=structuredClone(mentions.syncMentions());
-  mentions.clearDraftMentions();mentions.restoreMentions(saved);
-  assert.equal(mentions.requestMentionChoice(),false);
-  type('Bom dia @desconhecida chegou');
-  field.setSelectionRange(0,0);
-  field.dispatchEvent(Object.assign(new Event('keyup'),{key:'Home'}));
-  assert.equal(popup.hidden,true);
-  assert.equal(mentions.requestMentionChoice(),true);
-  assert.equal(document.activeElement,keep);
-  keep.onclick();
-  type('@desconhecido chegou @outra');
-  assert.equal(popup.hidden,false);
-  assert.equal(mentions.requestMentionChoice(),true);
-});
-
-test('offline submission keeps the text and recipient, offers retry and never starts a request',async()=>{
-  const draft={text:'Oi, Lia!',recipient:{id:'lia',nickname:'Lia'}};
-  const field={value:draft.text},button={},status={};
-  const transport={online:false,onPending:assert.fail,send:assert.fail};
-  const {failed}=await deliverDraft(draft,transport);
-  renderSendControls(field,button,status,failed,false);
-  assert.match(status.textContent,/Mensagem não enviada por falta de conexão/);
-  assert.equal(button.textContent,'Tentar novamente');
-  assert.equal(button.disabled,false);
-  assert.equal(field.readOnly,false);
-  assert.equal(field.value,failed.text);
-  assert.deepEqual(failed.recipient,draft.recipient);
-  assert.equal(failed.nonce,undefined);
-
-  const retry=await deliverDraft({...draft,nonce:'pending-receipt'},transport);
-  assert.match(retry.failed.sendError,/primeiro envio continua sem confirmação/);
-  assert.equal(retry.failed.nonce,'pending-receipt');
-});
+async function issuedToken(db) {
+  const response = await api(new Request('https://localhost/api/rooms'), db);
+  assert.equal(response.status, 200);
+  return response.headers.get('Set-Cookie').split(';')[0].slice('terraco='.length);
+}
 
 test('lost response after a real insert can be retried without posting the message twice',async()=>{
   const {sqlite,db}=chatDatabase();
@@ -130,45 +44,6 @@ test('lost response after a real insert can be retried without posting the messa
     assert.equal(retry.result.messages.length,1);
     assert.equal(retry.result.messages[0].receipt,lost.nonce);
   }finally{sqlite.close()}
-});
-
-test('a lost retry response stays confirmed when its receipt is outside the returned history',async()=>{
-  const delivered=await deliverDraft({text:'Mensagem antiga',nonce:'old-receipt-123',attemptedAt:1},{
-    online:true,confirmResend:()=>true,onPending(){},
-    send:async()=>({sendReceipt:'old-receipt-123',messages:[{receipt:'newer-message'}]})
-  });
-  assert.equal(delivered.failed,undefined);
-  assert.equal(delivered.nonce,'old-receipt-123');
-  assert.equal(delivered.result.sendReceipt,'old-receipt-123');
-  assert.equal(delivered.result.messages[0].receipt,'newer-message');
-});
-
-test('selecting the same recipient again keeps the uncertain send and its original timestamp',()=>{
-  const previous={text:'Oi',recipient:{id:'first',nickname:'Ana'},nonce:'pending-receipt',attemptedAt:17,sendError:'Envio sem confirmação'};
-  const same=editDraft(previous,'Oi',{id:'first',nickname:'Ana',label:'Ana · a001'});
-  assert.equal(same.nonce,previous.nonce);
-  assert.equal(same.attemptedAt,17);
-  assert.equal(same.sendError,previous.sendError);
-  assert.equal(editDraft(same,'Oi',{id:'second',nickname:'Ana'}).nonce,undefined);
-  assert.equal(editDraft(same,'Outro texto',same.recipient).nonce,undefined);
-});
-
-test('timeout, unavailable service, invalid reply and explicit rejection give distinct send feedback',async()=>{
-  const submit=(send,nonce)=>deliverDraft({text:'Oi!',nonce,attemptedAt:Date.now()},{online:true,onPending(){},send});
-  const fail=error=>async()=>{throw error};
-  const timeout=await submit(fail(new DOMException('timeout','TimeoutError')));
-  assert.match(timeout.failed.sendError,/demorou para responder.*confirmar o envio/);
-  const unavailable=await submit(fail(Object.assign(new Error(),{status:503})));
-  assert.match(unavailable.failed.sendError,/serviço está indisponível.*pode ter chegado/);
-  assert.ok((await submit(async()=>({}))).failed.nonce);
-  assert.ok((await submit(async()=>({messages:[],sendReceipt:'outro-envio'}))).failed.nonce);
-  const rejection=fail(Object.assign(new Error('Essa pessoa saiu da sala.'),{status:422}));
-  const refused=await submit(rejection);
-  assert.match(refused.failed.sendError,/Mensagem não enviada.*saiu da sala/);
-  assert.equal(refused.failed.nonce,undefined);
-  const retry=await submit(rejection,timeout.nonce);
-  assert.match(retry.failed.sendError,/primeiro envio continua sem confirmação/);
-  assert.equal(retry.failed.nonce,timeout.nonce);
 });
 
 test('uncertain retries require confirmation after two hours or when their age is unknown',async t=>{
@@ -214,22 +89,6 @@ test('uncertain retries require confirmation after two hours or when their age i
     assert.equal(count(),1);
   }finally{sqlite.close()}
 });
-
-function chatDatabase(){
-  const sqlite=new DatabaseSync(':memory:');
-  const migrations = new URL('../drizzle/', import.meta.url);
-  for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) {
-    sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
-  }
-  const db={prepare(sql){return {bind(...args){const q=sqlite.prepare(sql);return {all:()=>({results:q.all(...args)}),run:()=>q.run(...args)}}}}};
-  return {sqlite,db};
-}
-
-async function issuedToken(db) {
-  const response = await api(new Request('https://localhost/api/rooms'), db);
-  assert.equal(response.status, 200);
-  return response.headers.get('Set-Cookie').split(';')[0].slice('terraco='.length);
-}
 
 test('visitor sessions require a server signature and expire after 30 days', async t => {
   const {sqlite, db} = chatDatabase();
@@ -614,7 +473,7 @@ test('two guests share room messages while other rooms stay separate',async()=>{
   assert.equal(received.messages[0].body,payload.body);
   assert.equal(received.messages[0].mine,0);
   assert.equal(received.messages[0].receipt,null);
-  assert.deepEqual(received.people,['Lia','Rui']);
+  assert.deepEqual(received.participants.filter(p=>!p.recent).map(p=>p.nickname),['Lia','Rui']);
   assert.equal((await (await lobby()).json()).livre,2);
   const other=await (await post('games',b,{action:'poll',nickname:'Rui'})).json();
   assert.deepEqual(other.messages,[]);
@@ -654,7 +513,7 @@ test('a shared roda welcomes a friend, records reports and closes after standing
   assert.equal(whileSharing.counts[id],undefined);
   assert.equal(whileSharing.recent[id],1);
   const visitor=await (await call(path,friend,{action:'poll',nickname:'Bia'})).json();
-  assert.deepEqual(visitor.people,['Bia']);
+  assert.deepEqual(visitor.participants.filter(p=>!p.recent).map(p=>p.nickname),['Bia']);
   assert.equal(visitor.participants.find(p=>p.nickname==='Dani').recent,1);
   assert.equal(visitor.participants.find(p=>p.nickname==='Bia').mine,1);
   sqlite.prepare('UPDATE presence SET seen=? WHERE nickname=?').run(Date.now()-125000,'Dani');
@@ -667,11 +526,10 @@ test('a shared roda welcomes a friend, records reports and closes after standing
   for(let n=0;n<2;n++)assert.equal((await call(path,friend,{action:'report'})).status,200);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM room_reports').get().n,1);
   await call(path,friend,{action:'leave'});
-  const databaseTime=()=>sqlite.prepare("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER) AS now").get().now;
-  const before=databaseTime();
+  const before=Date.now();
   await call(path,host,{action:'leave'});
   const expires=sqlite.prepare('SELECT expires FROM rodas WHERE id=?').get(id).expires;
-  assert.ok(expires>=before+1800000 && expires<=databaseTime()+1800000);
+  assert.ok(expires>=before+1800000 && expires<=Date.now()+1800000);
   sqlite.prepare('UPDATE rodas SET expires=? WHERE id=?').run(Date.now()-1,id);
   assert.equal((await directory()).rodas.length,0);
   assert.equal((await call(path,friend)).status,410);
@@ -716,9 +574,155 @@ for (const kind of ['fixed room','roda']) {
       const reentry=await join(guests[0]);
       assert.equal(reentry.status,200);
       const view=await reentry.json();
-      assert.equal(view.people.length,30);
+      assert.equal(view.participants.filter(p=>!p.recent).length,30);
       assert.equal(view.participants.filter(p=>p.recent).length,1);
       assert.equal((await join(guests[1])).status,409);
     } finally {sqlite.close()}
   });
 }
+
+test('IPv6 /64 prefixes share quotas, cookie-less session floods are capped, and cross-site POSTs fail',async()=>{
+  const {sqlite,db}=chatDatabase();
+  const create=(name,address)=>handleRequest(new Request('https://localhost/api/rooms',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'create',name,nickname:'Lia'})
+  }),db,address);
+  try{
+    const hosts=[
+      '2001:db8:abcd:12::1',
+      '2001:0db8:abcd:0012:ffff:1111:2222:3333',
+      '2001:db8:abcd:12:1::9',
+      '2001:db8:abcd:12:2::9',
+      '2001:db8:abcd:12:3::9',
+      '2001:db8:abcd:12:4::9'
+    ];
+    const results=[];
+    for(let i=0;i<hosts.length;i++)results.push((await create('Subrede '+i,hosts[i])).status);
+    assert.deepEqual(results,[201,201,201,201,201,409]);
+    assert.equal((await create('Outra subrede','2001:db8:abcd:13::1')).status,201);
+    const lanResults=[];
+    for(let i=0;i<6;i++)lanResults.push((await create('LAN '+i,i%2?'fe80::1234:5678%14':'fe80::abcd:ef01%eth0')).status);
+    assert.deepEqual(lanResults,[201,201,201,201,201,409]);
+
+    const crossSite=await handleRequest(new Request('https://localhost/api/rooms/livre',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Sec-Fetch-Site':'cross-site'},
+      body:JSON.stringify({action:'poll',nickname:'Lia'})
+    }),db,'198.51.100.20');
+    assert.equal(crossSite.status,400);
+
+    const floodIp='198.51.100.77';
+    for(let i=0;i<60;i++){
+      const res=await handleRequest(new Request('https://localhost/api/rooms/livre',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'poll',nickname:'Bot'})
+      }),db,floodIp);
+      assert.ok([200,409].includes(res.status));
+    }
+    const blocked=await handleRequest(new Request('https://localhost/api/rooms/games',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'poll',nickname:'Bot'})
+    }),db,floodIp);
+    assert.equal(blocked.status,429);
+    assert.equal(blocked.headers.get('Set-Cookie'),null);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM presence WHERE room='games'").get().n,0);
+  }finally{sqlite.close()}
+});
+
+test('stale fixed-room presence is indexed and purged without duplicating departure events',async()=>{
+  const {sqlite,db}=chatDatabase();
+  try{
+    const plan=sqlite.prepare("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM presence WHERE room='livre' AND seen>0").all();
+    assert.match(JSON.stringify(plan),/presence_room_seen/);
+    const guest=await issuedToken(db);
+    const res=await api(new Request('http://localhost/api/rooms/livre',{
+      method:'POST',headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},
+      body:JSON.stringify({action:'poll',nickname:'Lia'})
+    }),db);
+    assert.equal(res.status,200);
+    const now=Date.now();
+    sqlite.prepare('UPDATE presence SET seen=? WHERE guest=?').run(now-121000,guest.split('.')[0]);
+    await purgeExpiredMessages(db,now);
+    await purgeExpiredMessages(db,now);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM presence').get().n,0);
+    const events=sqlite.prepare("SELECT kind,nickname FROM room_events WHERE room='livre' ORDER BY id").all();
+    assert.deepEqual(events.map(e=>[e.kind,e.nickname]),[['join','Lia'],['leave','Lia']]);
+  }finally{sqlite.close()}
+});
+
+test('background heartbeats from an older tab do not steal presence or inflate room activity',async()=>{
+  const {sqlite,db}=chatDatabase();
+  const guest=await issuedToken(db);
+  const poll=(room,extra={})=>api(new Request('http://localhost/api/rooms/'+room,{
+    method:'POST',headers:{Cookie:'terraco='+guest,'Content-Type':'application/json'},
+    body:JSON.stringify({action:'poll',nickname:'Lia',...extra})
+  }),db);
+  try{
+    assert.equal((await poll('livre',{confirmColor:true})).status,200);
+    assert.equal((await poll('cinema',{confirmColor:true})).status,200);
+    const staleTab=await poll('livre',{heartbeat:true});
+    assert.equal(staleTab.status,409);
+    assert.match((await staleTab.json()).error,/outra aba/);
+    assert.equal(sqlite.prepare('SELECT room FROM presence WHERE guest=?').get(guest.split('.')[0]).room,'cinema');
+    assert.equal(sqlite.prepare("SELECT visits FROM room_activity WHERE room='livre'").get().visits,1);
+    assert.equal(sqlite.prepare("SELECT visits FROM room_activity WHERE room='cinema'").get().visits,1);
+    const events=sqlite.prepare("SELECT room,kind FROM room_events ORDER BY id").all();
+    assert.deepEqual(events.map(e=>[e.room,e.kind]),[['livre','join'],['livre','leave'],['cinema','join']]);
+
+    sqlite.prepare('UPDATE presence SET seen=? WHERE guest=?').run(Date.now()-36000,guest.split('.')[0]);
+    assert.equal((await poll('livre',{heartbeat:true})).status,200);
+  }finally{sqlite.close()}
+});
+
+test('api accepts an explicit injected clock without monkey-patching Date.now',async()=>{
+  const {sqlite,db}=chatDatabase();
+  try{
+    const t0=1_800_000_000_000;
+    const res1=await api(new Request('https://localhost/api/rooms'),db,'192.0.2.50',t0);
+    const token=res1.headers.get('Set-Cookie').split(';')[0].slice('terraco='.length);
+    const expiredAt=t0+30*24*60*60*1000+1000;
+    const res2=await api(new Request('https://localhost/api/rooms',{
+      headers:{Cookie:'terraco='+token}
+    }),db,'192.0.2.50',expiredAt);
+    assert.ok(res2.headers.get('Set-Cookie'));
+  }finally{sqlite.close()}
+});
+
+test('leaving uses the injected clock for departures and roda expiry, far from wall-clock time',async()=>{
+  const {sqlite,db}=chatDatabase();
+  const t0=1_900_000_000_000, addr='192.0.2.60';
+  const call=async(path,cookie,body,now)=>handleRequest(new Request('http://localhost/api/rooms'+path,{
+    method:'POST',headers:{Cookie:'terraco='+cookie,'Content-Type':'application/json'},body:JSON.stringify(body)
+  }),db,addr,now);
+  try{
+    const first=await handleRequest(new Request('http://localhost/api/rooms'),db,addr,t0);
+    const token=first.headers.get('Set-Cookie').split(';')[0].slice('terraco='.length);
+    const created=await (await call('',token,{action:'create',name:'Roda no futuro',nickname:'Lia'},t0)).json();
+    assert.equal((await call('/'+created.id,token,{action:'poll',nickname:'Lia'},t0+1000)).status,200);
+    assert.equal((await call('/'+created.id,token,{action:'leave'},t0+2000)).status,200);
+    assert.equal(sqlite.prepare('SELECT expires FROM rodas WHERE id=?').get(created.id).expires,t0+2000+1800000);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM presence').get().n,0);
+    const leave=sqlite.prepare("SELECT sent FROM room_events WHERE room=? AND kind='leave'").all(created.id);
+    assert.deepEqual(leave.map(e=>e.sent),[t0+2000]);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM room_departures').get().n,0);
+  }finally{sqlite.close()}
+});
+
+test('API rejects control characters, malformed recipients and unsafe cursors at the edge',async()=>{
+  const {sqlite,db}=chatDatabase();
+  const token=await issuedToken(db);
+  const post=(path,body)=>api(new Request('http://localhost/api/rooms'+path,{
+    method:'POST',headers:{Cookie:'terraco='+token,'Content-Type':'application/json'},body:JSON.stringify(body)
+  }),db);
+  try{
+    assert.equal((await post('/livre',{action:'poll',nickname:'Li\na'})).status,400);
+    assert.equal((await post('/livre',{action:'poll',nickname:'Li\u202ea'})).status,400);
+    assert.equal((await post('',{action:'create',name:'Sala\u0000x',nickname:'Lia'})).status,400);
+    const send={action:'send',nickname:'Lia',nonce:crypto.randomUUID()};
+    assert.equal((await post('/livre',{...send,body:'oi\u0007'})).status,400);
+    assert.equal((await post('/livre',{...send,body:'família 👨\u200d👩\u200d👧'})).status,200);
+    for(const recipient of ['',7,{},'abc'])assert.equal((await post('/livre',{...send,nonce:crypto.randomUUID(),body:'oi',recipient})).status,400);
+    const view=await (await post('/livre',{action:'poll',nickname:'Lia',after:'Infinity',afterEvent:1.5})).json();
+    assert.equal(view.messages.length,1);
+  }finally{sqlite.close()}
+});

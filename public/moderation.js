@@ -21,7 +21,9 @@ export function initModeration({getRoom,post,read,save}){
     }
   }
   function changeMute(author,name,silence){
-    const key='muted.'+getRoom().id;
+    const room=getRoom();
+    if(!room)return;
+    const key='muted.'+room.id;
     muted=read(key,muted);
     if(silence)muted[author]=name;
     else delete muted[author];

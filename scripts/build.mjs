@@ -1,12 +1,14 @@
 import {copyFileSync, mkdirSync, readdirSync, readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {rollup} from 'rollup';
+import {mimeTypeOf} from './http-assets.mjs';
 
 const root = new URL('../', import.meta.url);
-const mime = {html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml'};
 const assets = {};
-for (const name of readdirSync(new URL('public/', root))) {
-  assets['/' + name] = [mime[name.split('.').pop()], readFileSync(new URL('public/' + name, root), 'utf8')];
+for (const entry of readdirSync(new URL('public/', root), {withFileTypes: true})) {
+  const type = entry.isFile() ? mimeTypeOf(entry.name) : null;
+  if (!type) continue;
+  assets['/' + entry.name] = [type, readFileSync(new URL('public/' + entry.name, root), 'utf8')];
 }
 
 const bundle = await rollup({

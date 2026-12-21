@@ -4,10 +4,19 @@ export async function requestJson(url,options={},timeoutMs=15000){
   const timer=setTimeout(()=>controller.abort(new DOMException('Tempo esgotado','TimeoutError')),timeoutMs);
   try{
     const response=await fetch(url,{...options,signal:controller.signal});
-    if(response.status>=500)throw Object.assign(new Error('Serviço indisponível.'),{status:response.status});
-    const result=await response.json();
-    if(!response.ok)throw Object.assign(new Error(result.error || 'Pedido recusado pelo servidor.'),{status:response.status});
-    return result;
+    const retryAfter=Number(response.headers?.get?.('Retry-After'));
+    const meta={status:response.status,...(retryAfter>0?{retryAfterMs:retryAfter*1000}:{})};
+    if(!response.ok){
+      let payload=null;
+      if(response.status<500){
+        try{payload=await response.json()}catch{}
+      }
+      const message=response.status>=500
+        ? 'Serviço indisponível.'
+        : (payload?.error || 'Pedido recusado pelo servidor.');
+      throw Object.assign(new Error(message),meta);
+    }
+    return await response.json();
   }finally{
     clearTimeout(timer);
   }

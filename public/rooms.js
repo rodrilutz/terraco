@@ -13,3 +13,58 @@ export const rooms = [
   { id:'sao-paulo', name:'São Paulo (SP)', group:'Cidades', art:'pin', color:'blue', description:'Da Zona Norte à Sul, qual rolê do seu bairro vale a viagem?' },
   { id:'porto-alegre', name:'Porto Alegre (RS)', group:'Cidades', art:'pin', color:'purple', description:'Da Redenção à orla do Guaíba, onde você gosta de passar a tarde?' }
 ];
+
+export const previewLimit = 9;
+
+export function foldText(value){
+  return String(value ?? '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+}
+
+export function roomNameKey(name){
+  return foldText(name).trim().replace(/\s+/gu,' ');
+}
+
+export function hasVacancy(room, counts, capacity){
+  return counts!==null && capacity>0 && (counts[room.id] || 0)<capacity;
+}
+
+export function homePreviewRooms(allRooms, {counts, capacity, featuredIds=[]}){
+  const available=allRooms.filter(room=>hasVacancy(room,counts,capacity));
+  const picked=featuredIds.map(id=>available.find(room=>room.id===id)).filter(Boolean);
+  if(picked.length>=previewLimit)return picked.slice(0,previewLimit);
+  const pickedIds=new Set(picked.map(room=>room.id));
+  const rest=available.filter(room=>!pickedIds.has(room.id))
+    .sort((a,b)=>(counts?.[b.id] || 0)-(counts?.[a.id] || 0));
+  return [...picked,...rest].slice(0,previewLimit);
+}
+
+export function filterRoomCatalog(allRooms, {counts, capacity, favOnly=false, favorites=new Set(), group='Todas', query=''}){
+  const catalog=favOnly?allRooms:allRooms.filter(room=>hasVacancy(room,counts,capacity));
+  const needle=foldText(query.trim());
+  const filtered=catalog.filter(room=>
+    (!favOnly || favorites.has(room.id)) &&
+    (group==='Todas' || group===room.group) &&
+    foldText(room.name+' '+room.description+' '+room.group).includes(needle)
+  );
+  return {catalog, filtered};
+}
+
+export function directoryRenderSignature(directory, allRooms){
+  const {counts, recent={}, featured=[], recurring=false, capacity, rodas=[]}=directory;
+  return JSON.stringify({
+    featured,
+    recurring,
+    preview:homePreviewRooms(allRooms,{counts,capacity,featuredIds:featured}).map(room=>room.id),
+    full:Object.keys(counts).filter(id=>counts[id]>=capacity).sort(),
+    rodas:rodas.map(room=>({
+      id:room.id,name:room.name,host:room.host,mine:room.mine,welcomed:room.welcomed,
+      solo:(counts[room.id]||0)+(recent[room.id]||0)===1
+    }))
+  });
+}
+
+export function computeBackoffMs(failureStreak, retryAfterMs=0, jitterMs=Math.floor(Math.random()*1000)){
+  if(retryAfterMs>0)return retryAfterMs;
+  const step=Math.min(Math.max(1,failureStreak),4);
+  return Math.min(32000,4000*(2**(step-1)))+jitterMs;
+}
