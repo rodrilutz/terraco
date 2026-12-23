@@ -8,6 +8,7 @@ import {initParticipants} from './participants.js';
 import {initLobbyView, topicIdeas} from './lobby-view.js';
 import {initDialogs} from './dialogs.js';
 import {tile, hero} from './art.js';
+import {initRoomBackdrop} from './room-backdrop.js';
 
 const $ = id => document.getElementById(id);
 const elem = (tag, txt, cls) => { const el = document.createElement(tag); if (txt != null) el.textContent = txt; if (cls) el.className = cls; return el; };
@@ -21,7 +22,9 @@ const paths = {
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>',
   user: '<circle cx="12" cy="8" r="3.6"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
   users: '<circle cx="9" cy="8" r="3"/><path d="M2 20v-2a7 7 0 0 1 14 0v2m0-15a3 3 0 0 1 0 6m3 3q3 1 3 6"/>',
-  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>'
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"/>'
 };
 function icon(name) {
   const el = document.createElement('i');
@@ -30,6 +33,42 @@ function icon(name) {
 }
 for (const el of document.querySelectorAll('[data-icon]')) el.replaceWith(icon(el.dataset.icon));
 hero($('heroArt'));
+const roomBackdrop = initRoomBackdrop($('roomBackdrop'));
+roomBackdrop.setActive(true);
+
+const currentTheme = () => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+function applyTheme(theme, {persist = false} = {}) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#12131a' : '#faf9f7');
+  const toggle = $('themeToggle');
+  toggle.setAttribute('aria-pressed', String(dark));
+  toggle.setAttribute('aria-label', dark ? 'Ativar modo claro' : 'Ativar modo escuro');
+  toggle.title = dark ? 'Modo claro' : 'Modo escuro';
+  toggle.replaceChildren(icon(dark ? 'sun' : 'moon'));
+  if (persist) {
+    try { localStorage.setItem('terraco.theme', dark ? 'dark' : 'light'); } catch {}
+  }
+  roomBackdrop.refreshTheme();
+}
+$('themeToggle').onclick = () => applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', {persist: true});
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', event => {
+  let saved = null;
+  try { saved = localStorage.getItem('terraco.theme'); } catch {}
+  if (saved !== 'dark' && saved !== 'light') applyTheme(event.matches ? 'dark' : 'light');
+});
+window.addEventListener('storage', event => {
+  if (event.key === 'terraco.theme' && (event.newValue === 'dark' || event.newValue === 'light')) {
+    applyTheme(event.newValue);
+  }
+});
+applyTheme(currentTheme());
+
+function setRoomMode(active) {
+  document.documentElement.classList.toggle('in-room', active);
+  document.body.classList.toggle('in-room', active);
+  if (active) window.scrollTo(0, 0);
+}
 
 function read(key, fallback) { try { return JSON.parse(localStorage.getItem('terraco.' + key)) ?? fallback; } catch { return fallback; } }
 function save(key, value) { try { localStorage.setItem('terraco.' + key, JSON.stringify(value)); } catch { /* Preferences still work for this visit. */ } }
@@ -303,8 +342,9 @@ function openRoom(room) {
   updateComposer();
   $('lobby').hidden = true;
   $('roomView').hidden = false;
+  setRoomMode(true);
   document.title = room.name + ' · Terraço';
-  $('main').focus();
+  $('main').focus({preventScroll: true});
   poll();
 }
 
@@ -357,6 +397,11 @@ for (const [symbol, label] of [
   };
   $('emojiChoices').append(choice);
 }
+
+$('emojiPicker').addEventListener('toggle', () => {
+  const log = $('messages');
+  if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
+});
 
 function updateComposer() {
   if (!session) return;
@@ -474,6 +519,7 @@ async function route(createdRoom = null) {
   if ($('nickname').open) { lobby.pendingEntry = null; $('nickname').close(); }
   $('lobby').hidden = false;
   $('roomView').hidden = true;
+  setRoomMode(false);
   const directoryLink = $('directoryLink');
   directoryLink.href = favPage() ? '#salas' : '#favoritas';
   directoryLink.replaceChildren(icon(favPage() ? 'back' : 'star'), favPage() ? 'Saguão' : 'Favoritas');

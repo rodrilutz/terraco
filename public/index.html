@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
   <meta name="theme-color" content="#faf9f7">
+  <script src="/theme-init.js"></script>
   <title>Terraço · Salas de bate-papo</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
@@ -11,12 +12,18 @@
 </head>
 <body>
   <a class="skip" href="#main">Pular para o conteúdo</a>
+  <canvas id="roomBackdrop" class="room-backdrop" aria-hidden="true" hidden></canvas>
   <header>
     <div class="wrap top">
       <a class="brand" href="#salas" aria-label="Terraço, início">
         <span class="brand-icon" aria-hidden="true"></span>terraço<span class="brand-period">.</span>
       </a>
-      <button id="profile" class="profile"><i data-icon="user"></i><span>Meu apelido</span></button>
+      <div class="top-actions">
+        <button type="button" id="themeToggle" class="theme-toggle" aria-label="Ativar modo escuro" aria-pressed="false" title="Alternar tema">
+          <i data-icon="moon"></i>
+        </button>
+        <button id="profile" class="profile"><i data-icon="user"></i><span>Meu apelido</span></button>
+      </div>
     </div>
   </header>
   <main id="main" class="wrap" tabindex="-1">

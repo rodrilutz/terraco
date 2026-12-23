@@ -7,6 +7,7 @@ import {deliverDraft, editDraft, renderSendControls} from '../public/message-del
 import {requestJson} from '../public/room-api.js';
 import {createMentionTracker, initParticipants} from '../public/participants.js';
 import {createRoomSession, reconcileTimeline, compareTimelineEntries, createDraftStore, createSyncGate} from '../public/room-session.js';
+import {stepBackdropState} from '../public/room-backdrop.js';
 
 test('unfinished HTTP response times out and a subsequent request succeeds',async()=>{
   const server=createServer((req,res)=>{
@@ -248,4 +249,56 @@ test('room session reconciles the timeline, drafts and sync gate without a DOM',
   clock=13000;
   assert.equal(gate.ready(),true);
   assert.equal(gate.resume(),true);
+});
+
+test('room backdrop smoothing converges, tracks drag boost, fades out and respects reduced motion',()=>{
+  const state={
+    x:100,y:100,tx:100,ty:100,
+    targetX:220,targetY:160,
+    alpha:0,targetAlpha:1,
+    boost:0,targetBoost:0.9,
+    dragging:false,reducedMotion:false
+  };
+  assert.equal(stepBackdropState(state,16),true);
+  assert.ok(state.x>100 && state.x<220);
+  assert.ok(state.tx>100 && state.tx<state.x);
+  assert.ok(state.alpha>0 && state.alpha<1);
+  assert.ok(state.boost>0);
+
+  let running=true;
+  for(let i=0;i<200 && running;i++)running=stepBackdropState(state,16);
+  assert.equal(running,false);
+  assert.equal(state.x,220);
+  assert.equal(state.y,160);
+  assert.equal(state.tx,220);
+  assert.equal(state.ty,160);
+  assert.equal(state.alpha,1);
+  assert.equal(state.boost,0);
+
+  state.dragging=true;
+  state.targetBoost=0.85;
+  for(let i=0;i<120;i++)stepBackdropState(state,16);
+  assert.ok(Math.abs(state.boost-0.75)<0.02);
+  assert.ok(Math.abs(state.targetBoost-0.75)<0.02);
+
+  state.dragging=false;
+  for(let i=0;i<200;i++)stepBackdropState(state,16);
+  assert.equal(state.boost,0);
+
+  state.targetAlpha=0;
+  running=true;
+  for(let i=0;i<200 && running;i++)running=stepBackdropState(state,16);
+  assert.equal(running,false);
+  assert.equal(state.alpha,0);
+
+  state.reducedMotion=true;
+  state.alpha=0.8;
+  state.targetAlpha=1;
+  state.boost=0.5;
+  state.targetBoost=0.9;
+  assert.equal(stepBackdropState(state,16),false);
+  assert.equal(state.alpha,0);
+  assert.equal(state.targetAlpha,0);
+  assert.equal(state.boost,0);
+  assert.equal(state.targetBoost,0);
 });
